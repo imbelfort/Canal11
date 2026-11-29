@@ -447,7 +447,7 @@ class PlayoutBmsController extends Controller
                 'estado' => 'PROGRAMADO',
                 'observaciones' => $validated['observaciones'] ?? null
             ]);
-            $this->assertPublishedContinuity($parrilla);
+            $this->finalizeScheduleEdit($parrilla);
 
             return $item;
         });
@@ -562,7 +562,7 @@ class PlayoutBmsController extends Controller
     // ==========================================
     public function getClientes()
     {
-        return response()->json(ClientePublicitario::with(['spots', 'pagos'])->orderBy('id', 'asc')->get());
+        return response()->json(ClientePublicitario::with('spots')->orderBy('id', 'asc')->get());
     }
 
     public function createCliente(Request $request)
@@ -598,6 +598,18 @@ class PlayoutBmsController extends Controller
         $current = $this->updateCatalogStatus($request, $cliente, 'ACTIVO,INACTIVO');
 
         return response()->json(['success' => true, 'cliente' => $current->load('spots')]);
+    }
+
+    public function updateClienteContacto(Request $request, ClientePublicitario $cliente)
+    {
+        abort_unless($request->user()->canScheduleParrilla(), 403);
+        $cliente->update($request->validate([
+            'contacto' => 'present|nullable|string|max:100',
+            'email' => 'present|nullable|email|max:150',
+            'telefono' => 'present|nullable|string|max:30',
+        ]));
+
+        return response()->json(['cliente' => $cliente->load('spots')]);
     }
 
     public function updateSpotEstado(Request $request, SpotPublicitario $spot)
@@ -694,7 +706,7 @@ class PlayoutBmsController extends Controller
                     ->where('tanda_bloque', $before ? '=' : '!=', 'INICIO_PROGRAMA')->max('orden') + 1,
                 'estado' => 'PAUTADO',
             ]);
-            $this->assertPublishedContinuity($item->parrilla);
+            $this->finalizeScheduleEdit($item->parrilla);
 
             return $pauta;
         });
@@ -707,9 +719,11 @@ class PlayoutBmsController extends Controller
         $operator = $request->user();
         abort_unless($operator->canScheduleParrilla(), 403);
         DB::transaction(function () use ($pauta, $operator) {
+            $this->lockScheduleWrites();
             $changed = PautaComercial::whereKey($pauta->id)->where('estado', 'PAUTADO')->update(['estado' => 'CANCELADO']);
             abort_if(!$changed && $pauta->fresh()?->estado !== 'CANCELADO', 409, 'La pauta ya no está pendiente.');
             if ($changed) {
+                $this->invalidateScheduleApproval($pauta->itemParrilla->parrilla);
                 AuditoriaSistema::create([
                     'id_usuario' => $operator->getKey(),
                     'tabla_afectada' => 'pauta_comercial',
@@ -727,7 +741,8 @@ class PlayoutBmsController extends Controller
     // ==========================================
     public function getEmisiones()
     {
-        return response()->json(EmisionRealLog::with(['itemParrilla.programa', 'materialVideo'])->orderBy('hora_inicio_real', 'desc')->get());
+        return response()->json(EmisionRealLog::with(['itemParrilla.programa', 'materialVideo'])
+            ->orderByRaw('COALESCE(hora_inicio_real, fecha_registro) DESC')->get());
     }
 
     public function conciliarEmision(Request $request)
@@ -880,7 +895,10 @@ class PlayoutBmsController extends Controller
     public function getPagos(Request $request)
     {
         abort_unless($request->user()->canScheduleParrilla(), 403);
-        return response()->json(Pago::with(['cliente', 'spot'])->orderBy('id', 'desc')->get());
+        $filters = $request->validate(['id_cliente' => 'sometimes|integer|min:1']);
+        return response()->json(Pago::with(['cliente', 'spot'])
+            ->when(isset($filters['id_cliente']), fn ($query) => $query->where('id_cliente', $filters['id_cliente']))
+            ->orderBy('id', 'desc')->get());
     }
 
     // ==========================================
@@ -1078,11 +1096,19 @@ class PlayoutBmsController extends Controller
             : (int) $media['out_point_ms'] - (int) ($media['in_point_ms'] ?? 0);
     }
 
-    private function assertPublishedContinuity(Parrilla $parrilla): void
+    private function finalizeScheduleEdit(Parrilla $parrilla): void
     {
         if ($parrilla->estado === 'PUBLICADA') {
             $validation = $this->playoutValidation($this->compilePlayoutPlaylist($parrilla->id));
             abort_if($validation['errors'] !== [], 409, implode(' ', $validation['errors']));
+        }
+        $this->invalidateScheduleApproval($parrilla);
+    }
+
+    private function invalidateScheduleApproval(Parrilla $parrilla): void
+    {
+        if ($parrilla->estado === 'APROBADA') {
+            $parrilla->update(['estado' => 'BORRADOR']);
         }
     }
 
@@ -1134,6 +1160,7 @@ class PlayoutBmsController extends Controller
         }
 
         return [
+            'has_schedule' => $playlist['playlist']['id'] !== null,
             'pending' => $pending->count(),
             'errors' => $errors,
             'warnings' => $warnings,
@@ -1600,7 +1627,7 @@ class PlayoutBmsController extends Controller
                 $start = $end;
                 return ['id' => $item->id, 'scheduled_time' => $item->hora_inicio] + $media;
             });
-            $this->assertPublishedContinuity($parrilla);
+            $this->finalizeScheduleEdit($parrilla);
 
             return $items;
         });
@@ -1622,7 +1649,9 @@ class PlayoutBmsController extends Controller
         abort_if((clone $items)->where(fn ($query) => $query
             ->has('validaciones')->orHas('pautas')->orHas('emisionesReales'))->exists(), 409,
             'La selección contiene bloques vinculados con Control de calidad, Pautas o Bitácora.');
-        $parrilla->items()->whereKey($locked->modelKeys())->delete();
+        if ($parrilla->items()->whereKey($locked->modelKeys())->delete()) {
+            $this->invalidateScheduleApproval($parrilla);
+        }
 
         $anchor = $id === null ? [] : ($locked->first()->media_playout ?? []);
         if (($anchor['timing_mode'] ?? null) === 'HARD_START' && !empty($anchor['group_id'])) {
@@ -1664,7 +1693,8 @@ class PlayoutBmsController extends Controller
         $data = $request->validate([
             'item_id' => 'required_without:pauta_id|prohibits:pauta_id|integer|min:1',
             'pauta_id' => 'required_without:item_id|prohibits:item_id|integer|min:1',
-            'started_at' => 'required|date|before_or_equal:now',
+            'started_at' => 'required_unless:disposition,FALLA_TECNICA|nullable|date|before_or_equal:now',
+            'file_path' => 'nullable|string|max:2048',
             'duration_ms' => 'required|integer|min:0|max:86400000',
             'disposition' => 'nullable|in:EMITIDO_CORRECTO,DESPLAZADO,FALLA_TECNICA',
         ]);
@@ -1681,24 +1711,33 @@ class PlayoutBmsController extends Controller
             abort_if($item->estado === 'CANCELADO' || ($pauta && $pauta->estado !== 'PAUTADO'), 409, 'El evento fue cancelado.');
             $seconds = (int) round($data['duration_ms'] / 1000);
             $media = $item->media_playout ?? [];
+            $material = !$pauta && $item->id_programa
+                ? $item->programa?->materiales()->where('estado', 'LISTO')->latest('id')->first()
+                : null;
             $planned = $pauta
                 ? ($pauta->spot->archivo?->duracion_ms ?? $pauta->spot->duracion_segundos * 1000)
-                : $this->effectiveDuration($media + ['duration_ms' => 0]);
-            if (!$pauta && !$planned && $item->id_programa) {
-                $planned = 1000 * (int) $item->programa?->materiales()->where('estado', 'LISTO')->latest('id')->value('duracion_segundos');
-            }
-            $start = Carbon::parse($data['started_at'])->setTimezone('America/La_Paz');
-            $end = Carbon::now('America/La_Paz');
+                : $this->effectiveDuration($media + ['duration_ms' => ($material?->duracion_segundos ?? 0) * 1000]);
+            $path = $data['file_path'] ?? ($pauta ? $pauta->spot->archivo?->ruta : ($media['file_path'] ?? $material?->ruta_servidor));
+            $start = isset($data['started_at']) ? Carbon::parse($data['started_at'])->setTimezone(self::TIMEZONE) : null;
+            $end = Carbon::now(self::TIMEZONE);
+            $disposition = $data['disposition'] ?? 'EMITIDO_CORRECTO';
+            $note = match ($disposition) {
+                'FALLA_TECNICA' => $start ? 'Falla del video durante la reproducción.' : 'El video falló antes de iniciar la reproducción.',
+                'DESPLAZADO' => 'Reproducción interrumpida en el monitor web.',
+                default => 'Reproducción completada en el monitor web.',
+            };
 
             $item->emisionesReales()->create([
                 'id_pauta_comercial' => $pauta?->id,
+                'id_material_video' => $material && $material->ruta_servidor === $path ? $material->id : null,
+                'ruta_archivo' => $path,
                 'hora_inicio_real' => $start,
                 'hora_fin_real' => $end,
                 'duracion_real_segundos' => $seconds,
                 'discrepancia_segundos' => $planned ? $seconds - (int) round($planned / 1000) : 0,
-                'estado_emision' => $data['disposition'] ?? 'EMITIDO_CORRECTO',
+                'estado_emision' => $disposition,
                 'operador_emision' => $request->user()->nombre,
-                'observaciones' => 'Reproduccion completada en el monitor web',
+                'observaciones' => $note,
                 'fecha_registro' => $end,
             ]);
             ($pauta ?? $item)->update(['estado' => 'EMITIDO']);
@@ -1718,10 +1757,10 @@ class PlayoutBmsController extends Controller
         $query = EmisionRealLog::with(['itemParrilla.programa', 'materialVideo', 'pauta.spot.archivo']);
 
         if ($start = $filters['startDate'] ?? null) {
-            $query->where('hora_inicio_real', '>=', $start . ' 00:00:00');
+            $query->whereRaw('COALESCE(hora_inicio_real, fecha_registro) >= ?', [$start . ' 00:00:00']);
         }
         if ($end = $filters['endDate'] ?? null) {
-            $query->where('hora_inicio_real', '<', Carbon::parse($end, 'America/La_Paz')->addDay()->toDateString() . ' 00:00:00');
+            $query->whereRaw('COALESCE(hora_inicio_real, fecha_registro) < ?', [Carbon::parse($end, self::TIMEZONE)->addDay()->startOfDay()]);
         }
         if ($search = trim($filters['search'] ?? '')) {
             $term = "%{$search}%";
@@ -1732,6 +1771,7 @@ class PlayoutBmsController extends Controller
                     ->orWhereRaw("media_playout->>'file_path' ILIKE ?", [$term])
                     ->orWhereHas('programa', fn ($programs) => $programs->where('titulo', 'ILIKE', $term)))
                     ->orWhereHas('materialVideo', fn ($material) => $material->where('ruta_servidor', 'ILIKE', $term))
+                    ->orWhere('ruta_archivo', 'ILIKE', $term)
                     ->orWhereHas('pauta.spot', fn ($spots) => $spots
                         ->where('titulo_spot', 'ILIKE', $term)
                         ->orWhereHas('archivo', fn ($files) => $files->where('ruta', 'ILIKE', $term)))
@@ -1748,7 +1788,7 @@ class PlayoutBmsController extends Controller
             $query->whereIn('estado_emision', $states);
         }
 
-        return $query->orderByDesc('hora_inicio_real')->orderByDesc('id');
+        return $query->orderByRaw('COALESCE(hora_inicio_real, fecha_registro) DESC')->orderByDesc('id');
     }
 
     private function auditEntry(EmisionRealLog $em): array
@@ -1765,7 +1805,7 @@ class PlayoutBmsController extends Controller
             'spot_id' => $spot?->id ?? $media['spot_id'] ?? null,
             'title' => $spot?->titulo_spot ?? $media['title'] ?? $item?->programa?->titulo ?? 'Emisión en continuidad',
             'program_title' => $media['program_title'] ?? $item?->programa?->titulo,
-            'file_path' => $spot ? $spot->archivo?->ruta : ($media['file_path'] ?? $em->materialVideo?->ruta_servidor),
+            'file_path' => $em->ruta_archivo ?? ($spot ? $spot->archivo?->ruta : ($media['file_path'] ?? $em->materialVideo?->ruta_servidor)),
             'event_type' => $spot ? 'COMMERCIAL' : ($media['event_type'] ?? 'VIDEO'),
             'planned_start' => $em->pauta ? $em->pauta->hora_estimada : $item?->hora_inicio,
             'started_at' => $em->hora_inicio_real ? Carbon::parse($em->hora_inicio_real, 'America/La_Paz')->toIso8601String() : null,
@@ -1819,7 +1859,7 @@ class PlayoutBmsController extends Controller
         $stats = EmisionRealLog::query()->selectRaw(
             "COUNT(*) AS total, COUNT(*) FILTER (WHERE estado_emision = 'EMITIDO_CORRECTO') AS correct,
              COUNT(*) FILTER (WHERE estado_emision IN ('FALLA_TECNICA', 'CORTE_ENERGIA', 'INTERRUPCION_NOTICIOSA', 'NO_EMITIDO')) AS failures,
-             COUNT(*) FILTER (WHERE hora_inicio_real >= ? AND hora_inicio_real < ?) AS today,
+             COUNT(*) FILTER (WHERE COALESCE(hora_inicio_real, fecha_registro) >= ? AND COALESCE(hora_inicio_real, fecha_registro) < ?) AS today,
              COALESCE(SUM(duracion_real_segundos), 0) AS seconds",
             [$today->toDateTimeString(), $today->copy()->addDay()->toDateTimeString()]
         )->first();
@@ -1843,10 +1883,10 @@ class PlayoutBmsController extends Controller
 
             $statuses = (clone $query)->selectRaw('estado_emision AS status, COUNT(*) AS count')
                 ->groupBy('estado_emision')->orderBy('estado_emision')->pluck('count', 'status');
-            $counts = $query->where('hora_inicio_real', '>=', $start->toDateTimeString())
-                ->where('hora_inicio_real', '<', $end->copy()->addDay()->toDateTimeString())
-                ->selectRaw('DATE(hora_inicio_real) AS day, COUNT(*) AS count')
-                ->groupByRaw('DATE(hora_inicio_real)')->pluck('count', 'day');
+            $counts = $query->whereRaw('COALESCE(hora_inicio_real, fecha_registro) >= ?', [$start->toDateTimeString()])
+                ->whereRaw('COALESCE(hora_inicio_real, fecha_registro) < ?', [$end->copy()->addDay()->toDateTimeString()])
+                ->selectRaw('DATE(COALESCE(hora_inicio_real, fecha_registro)) AS day, COUNT(*) AS count')
+                ->groupBy('day')->pluck('count', 'day');
 
             $daily = [];
             for ($day = $start->copy(); $day->lte($end); $day->addDay()) {

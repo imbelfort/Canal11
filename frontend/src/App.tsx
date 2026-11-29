@@ -82,7 +82,7 @@ export function App() {
         {!user && <LoginModal onLoginSuccess={setUser} />}
         {user && <section hidden={screen !== 'parrilla'} className="operations-screen">
           <ErrorBoundary moduleName="Parrilla">
-            <ParrillaView visible={screen === 'parrilla'} />
+            <ParrillaView visible={screen === 'parrilla'} onOpenAudit={() => setScreen('audit')} />
           </ErrorBoundary>
         </section>}
         {user && screen === 'bms' && currentDestination && (

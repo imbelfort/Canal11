@@ -5,6 +5,8 @@ import { WorkspaceDialog } from '../Common/WorkspaceDialog';
 import { SpotFilePicker } from './SpotFilePicker';
 import { ProgramCatalog } from './ProgramCatalog';
 import { ClientRegistration } from './RegistrationDialogs';
+import { ClientDetails, type AdvertisingClient } from './ClientDetails';
+import { WhatsAppContact } from './WhatsAppContact';
 import { CobrosPublicitarios } from './CobrosPublicitarios';
 import { bmsApi } from '../../services/bmsApi';
 import type { ProgrammingSection } from '../../navigation';
@@ -17,7 +19,10 @@ export const ProgramadorView: React.FC<{ section: ProgrammingSection; onSectionC
   const [parrillaHoy, setParrillaHoy] = useState<any>(null);
   const [clientRegistrationOpen, setClientRegistrationOpen] = useState(false);
   const [clientsLoading, setClientsLoading] = useState(true);
-  const [clientes, setClientes] = useState<any[]>([]);
+  const [clientes, setClientes] = useState<AdvertisingClient[]>([]);
+  const [clientDetailsId, setClientDetailsId] = useState<number | null>(null);
+  const [billingClientId, setBillingClientId] = useState<number>();
+  const clientDetails = clientes.find(client => client.id === clientDetailsId);
   const [spots, setSpots] = useState<any[]>([]);
   const [pautas, setPautas] = useState<any[]>([]);
   const [scheduleLoading, setScheduleLoading] = useState(true);
@@ -105,6 +110,8 @@ export const ProgramadorView: React.FC<{ section: ProgrammingSection; onSectionC
 
   useEffect(() => {
     setSpotFeedback(null);
+    if (activeSubTab !== 'pagos') setBillingClientId(undefined);
+    if (activeSubTab !== 'clientes') setClientDetailsId(null);
     loadData();
   }, [activeSubTab]);
 
@@ -193,7 +200,7 @@ export const ProgramadorView: React.FC<{ section: ProgrammingSection; onSectionC
                   <thead>
                     <tr>
                       <th>ID</th>
-                      <th>Razon Social</th>
+                      <th>Razón social</th>
                       <th>NIT</th>
                       <th>Contacto</th>
                       <th>Spots Registrados</th>
@@ -205,9 +212,9 @@ export const ProgramadorView: React.FC<{ section: ProgrammingSection; onSectionC
                     {clientes.map((c) => (
                       <tr key={c.id}>
                         <td><strong>#{c.id}</strong></td>
-                        <td><strong>{c.razon_social}</strong></td>
+                        <td><button type="button" className="client-name" aria-haspopup="dialog" onClick={() => setClientDetailsId(c.id)}>{c.razon_social}</button></td>
                         <td>{c.nit}</td>
-                        <td>{c.contacto} ({c.telefono || c.email || 'N/A'})</td>
+                        <td>{c.contacto && <strong>{c.contacto}</strong>}{c.telefono && <small><WhatsAppContact phone={c.telefono} /></small>}{c.email && <small>{c.email}</small>}{!c.contacto && !c.telefono && !c.email && 'Sin registrar'}</td>
                         <td>{c.spots?.length || 0} comerciales</td>
                         <td><span className={`bms-status-indicator ${c.estado === 'ACTIVO' ? 'status-ok' : 'status-err'}`}>{c.estado}</span></td>
                         <td><div className="operations-actions">
@@ -326,7 +333,15 @@ export const ProgramadorView: React.FC<{ section: ProgrammingSection; onSectionC
           </div>
         )}
 
-        {activeSubTab === 'pagos' && <CobrosPublicitarios />}
+        {activeSubTab === 'pagos' && <CobrosPublicitarios initialClientId={billingClientId} />}
+        {activeSubTab === 'clientes' && clientDetails && <ClientDetails key={clientDetails.id} client={clientDetails}
+          onClose={() => setClientDetailsId(null)}
+          onUpdate={updated => setClientes(previous => previous.map(client => client.id === updated.id ? updated : client))}
+          onNewPayment={() => {
+            setBillingClientId(clientDetails.id);
+            setClientDetailsId(null);
+            setActiveSubTab('pagos');
+          }} />}
       </div>
       {activeSubTab === 'clientes' && clientRegistrationOpen && <ClientRegistration
         onClose={() => setClientRegistrationOpen(false)}

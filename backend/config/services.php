@@ -43,6 +43,10 @@ return [
     ],
 
     'pagofacil' => [
+        'url' => env('PAGOFACIL_URL', 'https://masterqr.pagofacil.com.bo/api/services/v2'),
+        'token_service' => env('PAGOFACIL_TOKEN_SERVICE', ''),
+        'token_secret' => env('PAGOFACIL_TOKEN_SECRET', ''),
+        'callback_url' => env('PAGOFACIL_CALLBACK_URL', rtrim(env('APP_URL', 'http://localhost'), '/') . '/api/pagos/callback'),
         'paid_status' => env('PAGOFACIL_PAID_STATUS'),
         'simulate_qr' => env('PAGOFACIL_SIMULATE_QR', true),
     ],

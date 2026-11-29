@@ -4,7 +4,7 @@ import { BASE_URL, requestJson } from './api/client';
 /**
  * Servicio API para sincronización con Backend Laravel 12 (Grupo 12 SC)
  */
-const LARAVEL_API = 'http://127.0.0.1:8000/api';
+const LARAVEL_API = BASE_URL;
 
 const adminHeaders = () => ({
   Accept: 'application/json',
@@ -184,6 +184,10 @@ export const bmsApi = {
 
   // CU6: Clientes, Spots y Pautas
   getClientes: () => requestJson<any[]>(`${BASE_URL}/v1/clientes`),
+  updateClientContact: (id: number, data: { contacto: string; telefono: string; email: string }) =>
+    requestJson<{ cliente: any }>(`${BASE_URL}/v1/clientes/${id}/contacto`, {
+      method: 'PATCH', headers: adminHeaders(), body: JSON.stringify(data),
+    }),
   updateClientStatus: (id: number, estado: 'ACTIVO' | 'INACTIVO') =>
     requestJson<{ cliente: any }>(`${BASE_URL}/v1/clientes/${id}/estado`, {
       method: 'PATCH', headers: adminHeaders(), body: JSON.stringify({ estado }),
@@ -236,7 +240,7 @@ export const bmsApi = {
   getReporteGeneral: () => requestJson<GeneralReport>(`${BASE_URL}/v1/reportes/general`),
 
   // Módulo PagoFácil QR
-  getPagos: () => requestJson<any[]>(`${BASE_URL}/pagos`, { headers: adminHeaders() }),
+  getPagos: (clientId?: number) => requestJson<any[]>(`${BASE_URL}/pagos${clientId ? `?id_cliente=${clientId}` : ''}`, { headers: adminHeaders() }),
   generarPagoQr: (data: { id_cliente: number; id_spot?: number | null; monto: number; concepto: string }) =>
     requestJson<{ success: boolean; transaccion_id: string; qrBase64: string | null; qr_imagen: string | null; monto: number; pago: any }>(`${BASE_URL}/pagos/generar-qr`, {
       method: 'POST',

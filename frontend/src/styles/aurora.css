@@ -522,6 +522,25 @@ body { font-size: 1rem; line-height: 1.55; }
 .operations-clock small { font-size: .7em; }
 .parrilla-playout[data-readonly="true"] { grid-template-columns: minmax(0, 1fr); }
 .parrilla-playout[data-readonly="true"] .parrilla-event { grid-template-columns: 3.4rem minmax(0, 1fr) auto; }
+.parrilla-workflow { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .85rem; margin-bottom: .85rem; }
+.parrilla-workflow-title { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
+.parrilla-workflow-title h2 { margin: 0; }
+.parrilla-workflow-title > span { padding: .2rem .55rem; border: 1px solid var(--color-hairline); border-radius: 5px; color: var(--color-ink); background: var(--color-field); font-size: .79rem; font-weight: 650; }
+.parrilla-workflow-title > span[data-published="true"] { background: var(--color-success-subtle); color: var(--color-success-on-subtle); }
+.parrilla-workflow ol { display: flex; flex-wrap: wrap; gap: .3rem .75rem; list-style: none; padding: 0; margin: .6rem 0 0; font-size: .8rem; }
+.parrilla-workflow ol li { display: inline-flex; align-items: center; gap: .55rem; color: var(--color-text-muted); }
+.parrilla-workflow ol li > span { display: inline-flex; align-items: center; gap: .3rem; padding: .27rem .6rem; border-radius: .45rem; border: 1px solid var(--color-hairline); }
+.parrilla-workflow ol li[data-done="true"] > span { color: var(--color-ink); background: var(--color-field); }
+.parrilla-workflow ol li[aria-current="step"] > span { color: var(--color-accent); border-color: var(--color-accent); background: var(--color-accent-subtle); font-weight: 700; }
+.parrilla-workflow p { margin-bottom: 0; color: var(--color-text-muted); font-size: .87rem; }
+.parrilla-workspace { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); grid-template-areas: "rundown monitor"; align-items: start; }
+.parrilla-rundown { grid-area: rundown; min-width: 0; }
+.parrilla-monitor, .parrilla-inspector { grid-area: monitor; min-width: 0; }
+.parrilla-inspector > strong { display: block; margin-bottom: .5rem; overflow-wrap: anywhere; }
+.parrilla-list li.parrilla-event[data-preview="true"] { outline: 2px solid var(--color-accent); outline-offset: -2px; background: var(--color-accent-subtle); }
+@media (max-width: 850px) {
+  .parrilla-workspace { grid-template-columns: minmax(0, 1fr); grid-template-areas: "rundown" "monitor"; }
+}
 .program-media-list { list-style: none; padding: 0; margin: .55rem 0; display: grid; gap: .6rem; }
 .program-media-list > li { display: block; padding: .65rem; border: 1px solid var(--color-hairline); border-radius: 8px; background: var(--color-field); overflow-wrap: anywhere; }
 .program-media-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .45rem; }
@@ -533,3 +552,70 @@ body { font-size: 1rem; line-height: 1.55; }
 .workspace-dialog-full { width: min(92rem, calc(100% - 1.5rem)); }
 .parrilla-validation { display: grid; gap: .6rem; overflow-wrap: anywhere; }
 .parrilla-validation ul { margin: 0; padding-inline-start: 1.15rem; }
+.client-name {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  padding: 0;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+.client-details,
+.client-spots,
+.client-contacts {
+  display: grid;
+  gap: .85rem;
+}
+
+.client-spots {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+
+.client-contacts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.client-contacts dt,
+.client-spots small {
+  font-size: .8em;
+  opacity: .78;
+}
+
+.client-contacts dd {
+  margin: .2rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.client-spots ul {
+  list-style: none;
+  margin: .7rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: .65rem;
+}
+
+.client-spots small {
+  display: block;
+}
+
+.client-payment + .client-payment {
+  margin-top: .5rem;
+}
+
+.client-whatsapp {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  color: inherit;
+  text-underline-offset: .2em;
+}
+
+.client-whatsapp svg {
+  flex: none;
+  color: var(--color-success);
+}

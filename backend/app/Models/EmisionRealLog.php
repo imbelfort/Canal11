@@ -12,6 +12,7 @@ class EmisionRealLog extends Model
         'id_item_parrilla',
         'id_pauta_comercial',
         'id_material_video',
+        'ruta_archivo',
         'hora_inicio_real',
         'hora_fin_real',
         'duracion_real_segundos',

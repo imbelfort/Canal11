@@ -5,13 +5,13 @@ import { WorkspaceDialog } from '../Common/WorkspaceDialog';
 import { DemoQr } from '../Common/DemoQr';
 import { Plus } from 'lucide-react';
 
-interface BillingContact {
+export interface BillingContact {
   razon_social: string;
   telefono?: string | null;
   email?: string | null;
 }
 
-interface Cobro {
+export interface Cobro {
   id: number;
   transaccion_id: string;
   monto: number;
@@ -35,23 +35,23 @@ interface SpotCobro {
   cliente?: BillingContact & { estado: string };
 }
 
-const formatAmount = (amount: number, currency: string) =>
+export const formatAmount = (amount: number, currency: string) =>
   new Intl.NumberFormat('es-BO', { style: 'currency', currency, currencyDisplay: 'code' }).format(amount);
 
 const methodName = (method: string) => method === 'STRIPE' ? 'Stripe' : method === 'QR_SIMULADO' ? 'QR simulado' : 'PagoFácil QR';
 const actionLabel = (method: string) => method === 'QR_SIMULADO' ? 'Marcar como pagado' : 'Verificar pago';
 
-function whatsappNumber(value?: string | null) {
+export function whatsappNumber(value?: string | null) {
   const digits = value?.replace(/[^0-9]/g, '').replace(/^00/, '') ?? '';
   if (digits.length === 8) return `591${digits}`;
   return /^[1-9]\d{8,14}$/.test(digits) ? digits : '';
 }
 
-function PaymentDelivery({ payment }: { payment: Cobro }) {
+export function PaymentDelivery({ payment }: { payment: Cobro }) {
   const notify = useToast();
   const checkoutUrl = payment.datos_adicionales?.checkout_url;
   const qr = payment.metodo_pago === 'QR_PAGOFACIL' ? payment.qr_imagen : null;
-  if (payment.estado !== 'PENDIENTE' || (!checkoutUrl && !qr)) return null;
+  if (!canSharePayment(payment)) return null;
 
   const client = payment.cliente;
   const phone = whatsappNumber(client?.telefono);
@@ -86,7 +86,12 @@ function PaymentDelivery({ payment }: { payment: Cobro }) {
   </section>;
 }
 
-export function CobrosPublicitarios() {
+export function canSharePayment(payment: Cobro) {
+  return payment.estado === 'PENDIENTE' &&
+    Boolean(payment.datos_adicionales?.checkout_url || (payment.metodo_pago === 'QR_PAGOFACIL' && payment.qr_imagen));
+}
+
+export function CobrosPublicitarios({ initialClientId }: { initialClientId?: number }) {
   const notify = useToast();
   const [payments, setPayments] = useState<Cobro[]>([]);
   const [spots, setSpots] = useState<SpotCobro[]>([]);
@@ -95,9 +100,11 @@ export function CobrosPublicitarios() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [delivery, setDelivery] = useState<Cobro | null>(null);
-  const [creationOpen, setCreationOpen] = useState(false);
+  const [creationOpen, setCreationOpen] = useState(Boolean(initialClientId));
+  const [clientFilter, setClientFilter] = useState(initialClientId);
   const retry = useRef<{ fingerprint: string; id: string } | null>(null);
   const selected = spots.find(spot => String(spot.id) === spotId);
+  const availableSpots = clientFilter ? spots.filter(spot => spot.id_cliente === clientFilter) : spots;
 
   useEffect(() => {
     let active = true;
@@ -177,7 +184,7 @@ export function CobrosPublicitarios() {
             <label className="bms-form-group registration-full">Spot y cliente
               <select required value={spotId} onChange={event => setSpotId(event.target.value)}>
                 <option value="">Selecciona un spot</option>
-                {spots.map(spot => <option key={spot.id} value={spot.id}>{spot.titulo_spot} · {spot.cliente?.razon_social}</option>)}
+                {availableSpots.map(spot => <option key={spot.id} value={spot.id}>{spot.titulo_spot} · {spot.cliente?.razon_social}</option>)}
               </select>
             </label>
             <label className="bms-form-group">Método de pago
@@ -190,7 +197,7 @@ export function CobrosPublicitarios() {
             {method === 'QR' ? <label className="bms-form-group">Monto acordado (BOB)<input name="amount" type="number" min="0.10" step="0.01" max="99999999.99" required /></label>
               : <p className="bms-text-muted registration-full">Stripe cobra el precio único configurado en su catálogo. El importe aparece junto al enlace generado.</p>}
           </fieldset>
-          {!spots.length && <p className="bms-text-muted">Se necesita un spot y un cliente activos para generar el cobro.</p>}
+          {!availableSpots.length && <p className="bms-text-muted">Se necesita un spot y un cliente activos para generar el cobro.</p>}
           {error && <p role="alert" className="operations-error">{error}</p>}
           <div className="registration-actions">
             <button type="button" className="bms-btn-secondary" disabled={busy} onClick={() => setCreationOpen(false)}>Cancelar</button>
@@ -202,7 +209,7 @@ export function CobrosPublicitarios() {
         <header className="program-catalog-header">
           <h2>Historial de cobros</h2>
           <button type="button" className="bms-btn-primary" aria-haspopup="dialog" disabled={busy} onClick={() => {
-            setSpotId(''); setMethod('QR'); setError(''); retry.current = null; setCreationOpen(true);
+            setClientFilter(undefined); setSpotId(''); setMethod('QR'); setError(''); retry.current = null; setCreationOpen(true);
           }}><Plus size={15} /> Nuevo cobro</button>
         </header>
         {!creationOpen && !delivery && error && <p role="alert" className="operations-error">{error}</p>}

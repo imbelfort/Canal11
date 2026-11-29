@@ -7,6 +7,16 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## Desplegar Canal 11
+
+La interfaz y la API se sirven desde el mismo dominio, con la raíz web apuntando a `backend/public`.
+
+1. En `frontend`, ejecuta `npm ci` y `npm run build:server`. El resultado queda en `backend/public/bms-app`. Genera o copia ese directorio al servidor como parte del despliegue.
+2. En `backend`, configura `.env` con PostgreSQL, `APP_KEY`, la URL pública en `APP_URL` y `APP_DEBUG=false`. Instala las dependencias con `composer install --no-dev --optimize-autoloader`. Ejecuta `php artisan migrate --force` sobre una base con el esquema BMS inicial.
+3. Conserva `storage/app/private/parrilla` al actualizar. Laravel necesita acceso a esa carpeta para servir los videos. Da permisos de escritura al usuario web en `storage` y `bootstrap/cache`, e instala FFprobe para el control técnico.
+4. Sirve los archivos estáticos de `public` y envía las demás solicitudes a `public/index.php`. Apache puede usar el `.htaccess` del proyecto. Comprueba `/`, `/up` y `/api/playlist` en el dominio público.
+5. Para cobros reales, configura las URLs públicas y credenciales siguiendo [la guía de integración](../STRIPE_INTEGRATION_TODO.md).
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:

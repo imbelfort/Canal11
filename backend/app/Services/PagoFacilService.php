@@ -33,10 +33,10 @@ class PagoFacilService
         ?string $tokenSecret = null,
         ?string $callbackUrl = null
     ) {
-        $this->baseUrl = rtrim($baseUrl ?? env('PAGOFACIL_URL', 'https://masterqr.pagofacil.com.bo/api/services/v2'), '/');
-        $this->tokenService = $tokenService ?? env('PAGOFACIL_TOKEN_SERVICE', '');
-        $this->tokenSecret = $tokenSecret ?? env('PAGOFACIL_TOKEN_SECRET', '');
-        $this->callbackUrl = $callbackUrl ?? env('PAGOFACIL_CALLBACK_URL', 'http://127.0.0.1:8000/api/pagos/callback');
+        $this->baseUrl = rtrim($baseUrl ?? config('services.pagofacil.url'), '/');
+        $this->tokenService = $tokenService ?? config('services.pagofacil.token_service');
+        $this->tokenSecret = $tokenSecret ?? config('services.pagofacil.token_secret');
+        $this->callbackUrl = $callbackUrl ?? config('services.pagofacil.callback_url');
     }
 
     /**

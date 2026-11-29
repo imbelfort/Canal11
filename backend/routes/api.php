@@ -105,6 +105,7 @@ Route::prefix('v1')->group(function () {
     Route::get('/clientes', [PlayoutBmsController::class, 'getClientes']);
     Route::post('/clientes', [PlayoutBmsController::class, 'createCliente']);
     Route::patch('/clientes/{cliente}/estado', [PlayoutBmsController::class, 'updateClienteEstado'])->middleware('auth:sanctum');
+    Route::patch('/clientes/{cliente}/contacto', [PlayoutBmsController::class, 'updateClienteContacto'])->middleware('auth:sanctum');
     Route::get('/spots', [PlayoutBmsController::class, 'getSpots']);
     Route::post('/spots', [PlayoutBmsController::class, 'createSpot'])->middleware('auth:sanctum');
     Route::patch('/spots/{spot}/estado', [PlayoutBmsController::class, 'updateSpotEstado'])->middleware('auth:sanctum');

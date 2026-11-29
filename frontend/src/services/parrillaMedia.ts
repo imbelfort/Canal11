@@ -1,7 +1,7 @@
 import { requestJson } from './api/client';
 
 export interface MediaQuality {
-  status: 'APROBADO_TECNICO' | 'OBSERVADO' | 'PENDIENTE';
+  status: 'APROBADO_TECNICO' | 'OBSERVADO' | 'PENDIENTE' | 'RECHAZADO';
   checked_at?: string;
   issues: string[];
   duration_ms?: number;
@@ -12,11 +12,13 @@ export interface MediaQuality {
   video?: { codec_name?: string; profile?: string; width?: number; height?: number; display_aspect_ratio?: string; pix_fmt?: string; field_order?: string; avg_frame_rate?: string; bit_rate?: string } | null;
   audio?: { codec_name?: string; channels?: number; channel_layout?: string; sample_rate?: string; bit_rate?: string } | null;
   operator_note?: { text: string; author: string; updated_at: string };
+  rejection?: { text: string; author: string; updated_at: string };
 }
 
 export const qualityLabels = {
   APROBADO_TECNICO: 'Aprobado técnico',
   OBSERVADO: 'Observado',
+  RECHAZADO: 'Rechazado',
   PENDIENTE: 'Pendiente',
 };
 

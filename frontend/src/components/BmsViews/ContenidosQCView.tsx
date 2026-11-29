@@ -42,7 +42,7 @@ const format = (file: QualityFile) => (file.qc?.extension || file.ruta.split('.'
 const placement = (file: QualityFile) => file.programa?.titulo ?? (file.spots.map(spot => spot.titulo_spot).join(', ') || 'Sin vincular');
 
 function QualityBadge({ qc }: { qc?: MediaQuality | null }) {
-  return <span className="audit-status" data-state={qc?.status === 'APROBADO_TECNICO' ? 'EMITIDO_CORRECTO' : qc?.status === 'OBSERVADO' ? 'FALLA_TECNICA' : undefined}>
+  return <span className="audit-status" data-state={qc?.status === 'APROBADO_TECNICO' ? 'EMITIDO_CORRECTO' : qc?.status === 'OBSERVADO' || qc?.status === 'RECHAZADO' ? 'FALLA_TECNICA' : undefined}>
     {qc ? qualityLabels[qc.status] : 'Sin análisis'}
   </span>;
 }
@@ -126,6 +126,11 @@ function QualityFindings({ qc }: { qc?: MediaQuality | null }) {
   return (
     <div className="quality-findings">
       {qc?.status === 'OBSERVADO' && <small><strong>Bloqueado para Parrilla.</strong> Corrige el archivo de origen e ingesta la versión corregida.</small>}
+      {qc?.rejection && <div className="quality-operator-note">
+        <strong>Motivo del rechazo</strong>
+        <p>{qc.rejection.text}</p>
+        <small>{qc.rejection.author} · {new Intl.DateTimeFormat('es-BO', { timeZone: 'America/La_Paz', dateStyle: 'short', timeStyle: 'short' }).format(new Date(qc.rejection.updated_at))}</small>
+      </div>}
       {qc?.status === 'PENDIENTE' && <small><strong>Pendiente de verificación.</strong> Vuelve a verificar antes de programar el archivo.</small>}
       {qc?.issues?.length ? <ul aria-label="Hallazgos del análisis">{qc.issues.map(issue => <li key={issue}>{issue}</li>)}</ul> : null}
       {note && <div className="quality-operator-note">
@@ -158,7 +163,7 @@ export function ContenidosQCView() {
   const [query, setQuery] = useState('');
   const [qcStatus, setQcStatus] = useState('');
   const [correcting, setCorrecting] = useState<QualityFile | null>(null);
-  const [noteTarget, setNoteTarget] = useState<{ id: number; title: string; qc?: MediaQuality | null } | null>(null);
+  const [noteTarget, setNoteTarget] = useState<{ id: number; title: string; qc?: MediaQuality | null; reject: boolean } | null>(null);
   const [noteText, setNoteText] = useState('');
   const [noteSaving, setNoteSaving] = useState(false);
   const [noteError, setNoteError] = useState('');
@@ -251,9 +256,9 @@ export function ContenidosQCView() {
     setQueueWarnings(rejected);
   };
 
-  const openNote = (id: number, title: string, qc?: MediaQuality | null) => {
-    setNoteTarget({ id, title, qc });
-    setNoteText(qc?.operator_note?.text ?? '');
+  const openNote = (id: number, title: string, qc?: MediaQuality | null, reject = false) => {
+    setNoteTarget({ id, title, qc, reject });
+    setNoteText(reject ? '' : qc?.operator_note?.text ?? '');
     setNoteError('');
   };
 
@@ -265,13 +270,15 @@ export function ContenidosQCView() {
       const updated = await requestJson<QualityFile>(`/api/parrilla/qc/${noteTarget.id}/observacion`, {
         method: 'PATCH',
         headers: { ...mediaHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ observacion: noteText.trim() }),
+        body: JSON.stringify({ observacion: noteText.trim(), rechazar: noteTarget.reject }),
       });
       setFiles(previous => previous.map(file => file.id === updated.id ? updated : file));
       setResults(previous => previous.map(result => result.id === updated.id ? { ...result, ...updated } : result));
       setReview(previous => previous?.id === updated.id ? updated : previous);
-      notify(`Observación ${noteText.trim() ? 'guardada' : 'retirada'} para «${noteTarget.title}».`);
-      if (!ingestOpen) setFeedback(`Observación actualizada para «${noteTarget.title}».`);
+      const message = noteTarget.reject ? `Archivo rechazado. «${noteTarget.title}» quedó en cuarentena.`
+        : `Observación ${noteText.trim() ? 'guardada' : 'retirada'} para «${noteTarget.title}».`;
+      notify(message);
+      setFeedback(message);
       setNoteTarget(null);
     } catch (err) {
       setNoteError((err as Error).message);
@@ -433,7 +440,7 @@ export function ContenidosQCView() {
                 <td>{duration(file)}</td>
                 <td>{file.created_at ? date.format(new Date(file.created_at)) : '—'}</td>
                 <td><QualityBadge qc={file.qc} />{file.qc?.checked_at && <small>{date.format(new Date(file.qc.checked_at))}</small>}</td>
-                <td className="mam-note"><span>{file.qc?.operator_note?.text ?? '—'}</span></td>
+                <td className="mam-note"><span>{file.qc?.rejection?.text ?? file.qc?.operator_note?.text ?? '—'}</span></td>
                 <td><div className="operations-actions">
                   <button type="button" onClick={() => { setReview(file); setAnalysisError(''); }} aria-label={`Ficha de ${file.titulo}`}>Ficha</button>
                   <button type="button" onClick={() => void analyze(file)} disabled={operationInProgress} aria-label={`Verificar ${file.titulo}`}><RefreshCw size={14} /> Verificar</button>
@@ -516,6 +523,8 @@ export function ContenidosQCView() {
                     <header className="mam-ingest-queue-heading"><h4>{result.titulo}</h4><small>MAM #{result.id} · {placement(result)}</small></header>
                     <QualityReport file={result} />
                     <div className="operations-actions">
+                      {result.qc?.status !== 'RECHAZADO' && <button type="button" disabled={operationInProgress}
+                        onClick={() => openNote(result.id, result.name, result.qc, true)}>Rechazar archivo</button>}
                       <button type="button" disabled={operationInProgress} onClick={() => openNote(result.id, result.name, result.qc)}>
                         <MessageSquare size={15} /> {result.qc?.operator_note ? 'Editar observación' : 'Agregar observación'}
                       </button>
@@ -548,7 +557,9 @@ export function ContenidosQCView() {
                 setLinkError('');
                 setLinkFile(review);
               }}>Cambiar programa</button>
-              {review.qc?.status === 'OBSERVADO' && <button type="button" disabled={operationInProgress} onClick={() => {
+              {review.qc?.status !== 'RECHAZADO' && <button type="button" disabled={operationInProgress}
+                onClick={() => openNote(review.id, review.titulo, review.qc, true)}>Rechazar archivo</button>}
+              {(review.qc?.status === 'OBSERVADO' || review.qc?.status === 'RECHAZADO') && <button type="button" disabled={operationInProgress} onClick={() => {
                 setReview(null);
                 openIngest(review);
               }}><Upload size={15} /> Ingestar versión corregida</button>}
@@ -565,17 +576,17 @@ export function ContenidosQCView() {
             </div>
           </div>
         </WorkspaceDialog>}
-        {noteTarget && <WorkspaceDialog title="Observación de control técnico" description={noteTarget.title} busy={noteSaving} onClose={() => setNoteTarget(null)}>
+        {noteTarget && <WorkspaceDialog title={noteTarget.reject ? 'Rechazar archivo' : 'Observación de control técnico'} description={noteTarget.title} busy={noteSaving} onClose={() => setNoteTarget(null)}>
           <form className="workspace-dialog-body quality-ingest" onSubmit={event => { event.preventDefault(); void saveNote(); }}>
-            <label className="bms-form-group">Observación
-              <textarea className="quality-note-input" rows={5} value={noteText} maxLength={2000} disabled={noteSaving} autoFocus
+            <label className="bms-form-group">{noteTarget.reject ? 'Motivo del rechazo' : 'Observación'}
+              <textarea className="quality-note-input" rows={5} value={noteText} maxLength={2000} required={noteTarget.reject} disabled={noteSaving} autoFocus
                 onChange={event => setNoteText(event.target.value)} placeholder="Ej. Solicitar una nueva exportación en MP4 con video H.264." />
             </label>
-            <small>La observación queda en el catálogo y se conserva al volver a verificar. El resultado técnico sigue visible por separado.</small>
+            <small>{noteTarget.reject ? 'El archivo quedará en cuarentena en el MAM y se bloqueará para parrilla y pautas. Puedes ingestar una versión corregida desde su ficha.' : 'La observación queda en el catálogo y se conserva al volver a verificar. El resultado técnico sigue visible por separado.'}</small>
             {noteError && <p className="operations-error" role="alert">{noteError}</p>}
             <div className="operations-actions">
-              <button className="parrilla-primary" type="submit" disabled={noteSaving || noteText.trim() === (noteTarget.qc?.operator_note?.text ?? '')}>
-                {noteSaving ? 'Guardando…' : noteText.trim() ? 'Guardar observación' : 'Quitar observación'}
+              <button className="parrilla-primary" type="submit" disabled={noteSaving || (noteTarget.reject ? !noteText.trim() : noteText.trim() === (noteTarget.qc?.operator_note?.text ?? ''))}>
+                {noteSaving ? 'Guardando…' : noteTarget.reject ? 'Confirmar rechazo' : noteText.trim() ? 'Guardar observación' : 'Quitar observación'}
               </button>
             </div>
           </form>

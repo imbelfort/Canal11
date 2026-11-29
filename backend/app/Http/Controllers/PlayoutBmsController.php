@@ -1229,7 +1229,7 @@ class PlayoutBmsController extends Controller
         $data = $request->validate([
             'q' => 'nullable|string|max:150',
             'program_id' => 'nullable|integer',
-            'qc_status' => 'nullable|in:PENDIENTE,OBSERVADO,APROBADO_TECNICO',
+            'qc_status' => 'nullable|in:PENDIENTE,OBSERVADO,APROBADO_TECNICO,RECHAZADO',
             'month' => 'nullable|date_format:Y-m',
             'page' => 'nullable|integer|min:1',
         ]);
@@ -1323,23 +1323,35 @@ class PlayoutBmsController extends Controller
     {
         $operator = $request->user('sanctum');
         abort_unless($operator?->canIngestMedia(), 403, 'El control de archivos corresponde a Contenidos.');
-        $data = $request->validate(['observacion' => 'present|nullable|string|max:2000']);
+        $data = $request->validate([
+            'observacion' => 'present|nullable|string|max:2000',
+            'rechazar' => 'sometimes|boolean',
+        ]);
         $text = trim($data['observacion'] ?? '');
+        $reject = (bool) ($data['rechazar'] ?? false);
+        abort_if($reject && $text === '', 422, 'Escribe el motivo del rechazo.');
 
-        $file = DB::transaction(function () use ($archivo, $operator, $text) {
+        $file = DB::transaction(function () use ($archivo, $operator, $text, $reject) {
             $file = ArchivoParrilla::query()->lockForUpdate()->findOrFail($archivo->id);
             $analysis = $file->qc ?? ['status' => 'PENDIENTE', 'issues' => []];
+            $field = $reject ? 'rejection' : 'operator_note';
             if ($text === '') {
-                unset($analysis['operator_note']);
+                unset($analysis[$field]);
             } else {
-                $analysis['operator_note'] = [
+                $analysis[$field] = [
                     'text' => $text,
                     'author' => trim($operator->nombre . ' ' . $operator->apellidos),
                     'user_id' => $operator->getKey(),
                     'updated_at' => now()->toIso8601String(),
                 ];
             }
+            if ($reject) {
+                $analysis['status'] = 'RECHAZADO';
+            }
             $file->update(['qc' => $analysis]);
+            if ($reject) {
+                $this->syncMamTechnicalFields($file);
+            }
 
             return $file;
         });
@@ -1358,12 +1370,14 @@ class PlayoutBmsController extends Controller
             if (isset($file->qc['operator_note'])) {
                 $result['operator_note'] = $file->qc['operator_note'];
             }
-            $file->update(['qc' => $result] + ($result['status'] === 'APROBADO_TECNICO'
+            $technicalPass = $result['status'] === 'APROBADO_TECNICO';
+            if (isset($file->qc['rejection'])) {
+                $result['rejection'] = $file->qc['rejection'];
+                $result['status'] = 'RECHAZADO';
+            }
+            $file->update(['qc' => $result] + ($technicalPass
                 ? ['duracion_ms' => $result['duration_ms']] : []));
-            MaterialVideo::where('ruta_servidor', $file->ruta)
-                ->where('codigo_material', 'MAM-QC-' . $file->id)
-                ->whereIn('estado', ['INGESTADO', 'LISTO', 'CUARENTENA'])
-                ->update($this->mamTechnicalFields($file));
+            $this->syncMamTechnicalFields($file);
 
             return $file;
         });
@@ -1429,11 +1443,19 @@ class PlayoutBmsController extends Controller
             'duracion_segundos' => (int) round(($analysis['duration_ms'] ?? $file->duracion_ms) / 1000),
             'estado' => match ($analysis['status']) {
                 'APROBADO_TECNICO' => 'LISTO',
-                'OBSERVADO' => 'CUARENTENA',
+                'OBSERVADO', 'RECHAZADO' => 'CUARENTENA',
                 default => 'INGESTADO',
             },
             'observaciones' => implode(' ', $analysis['issues'] ?? []),
         ];
+    }
+
+    private function syncMamTechnicalFields(ArchivoParrilla $file): void
+    {
+        MaterialVideo::where('ruta_servidor', $file->ruta)
+            ->where('codigo_material', 'MAM-QC-' . $file->id)
+            ->whereIn('estado', ['INGESTADO', 'LISTO', 'CUARENTENA'])
+            ->update($this->mamTechnicalFields($file));
     }
 
     public function addParrillaBlock(Request $request)

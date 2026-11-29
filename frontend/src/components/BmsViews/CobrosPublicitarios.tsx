@@ -4,6 +4,12 @@ import { bmsApi } from '../../services/bmsApi';
 import { WorkspaceDialog } from '../Common/WorkspaceDialog';
 import { DemoQr } from '../Common/DemoQr';
 
+interface BillingContact {
+  razon_social: string;
+  telefono?: string | null;
+  email?: string | null;
+}
+
 interface Cobro {
   id: number;
   transaccion_id: string;
@@ -15,7 +21,7 @@ interface Cobro {
   qr_imagen?: string | null;
   qr_cadena?: string | null;
   datos_adicionales?: { checkout_url?: string };
-  cliente?: { razon_social: string };
+  cliente?: BillingContact;
   spot?: { titulo_spot: string };
 }
 
@@ -24,7 +30,7 @@ interface SpotCobro {
   id_cliente: number;
   titulo_spot: string;
   estado: string;
-  cliente?: { razon_social: string; estado: string };
+  cliente?: BillingContact & { estado: string };
 }
 
 const formatAmount = (amount: number, currency: string) =>
@@ -32,6 +38,51 @@ const formatAmount = (amount: number, currency: string) =>
 
 const methodName = (method: string) => method === 'STRIPE' ? 'Stripe' : method === 'QR_SIMULADO' ? 'QR simulado' : 'PagoFácil QR';
 const actionLabel = (method: string) => method === 'QR_SIMULADO' ? 'Marcar como pagado' : 'Verificar pago';
+
+function whatsappNumber(value?: string | null) {
+  const digits = value?.replace(/[^0-9]/g, '').replace(/^00/, '') ?? '';
+  if (digits.length === 8) return `591${digits}`;
+  return /^[1-9]\d{8,14}$/.test(digits) ? digits : '';
+}
+
+function PaymentDelivery({ payment }: { payment: Cobro }) {
+  const notify = useToast();
+  const checkoutUrl = payment.datos_adicionales?.checkout_url;
+  const qr = payment.metodo_pago === 'QR_PAGOFACIL' ? payment.qr_imagen : null;
+  if (payment.estado !== 'PENDIENTE' || (!checkoutUrl && !qr)) return null;
+
+  const client = payment.cliente;
+  const phone = whatsappNumber(client?.telefono);
+  const email = client?.email?.trim();
+  const subject = 'Canal 11 · Cobro publicitario';
+  const message = [
+    client?.razon_social ? `Hola, ${client.razon_social}:` : 'Hola:',
+    `Canal 11 · ${payment.concepto}`,
+    `Importe: ${formatAmount(payment.monto, payment.moneda)}`,
+    checkoutUrl ? `Paga aquí: ${checkoutUrl}` : 'Adjuntamos el código QR para el pago.',
+    `Referencia: ${payment.transaccion_id}`,
+  ].join('\n');
+
+  return <section className="payment-delivery">
+    <h3>Compartir con el cliente</h3>
+    {qr && <p className="bms-text-muted">Descarga el QR y adjúntalo al mensaje antes de enviarlo.</p>}
+    <div className="operations-actions">
+      {checkoutUrl && <button type="button" onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(checkoutUrl);
+          notify('Enlace copiado.');
+        } catch {
+          notify('Copia el enlace desde el campo visible.', 'warning');
+        }
+      }}>Copiar enlace</button>}
+      {qr && <a className="bms-btn-secondary" href={qr} download={`qr-${payment.transaccion_id}.png`} target="_blank" rel="noreferrer">Descargar QR</a>}
+      {phone && <a className="bms-btn-secondary" href={`https://wa.me/${phone}?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer">WhatsApp</a>}
+      {email && <a className="bms-btn-secondary" href={`mailto:${encodeURIComponent(email).replace('%40', '@')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`}>Correo</a>}
+    </div>
+    {checkoutUrl && <label className="bms-form-group">Enlace de cobro<input readOnly value={checkoutUrl} onFocus={event => event.currentTarget.select()} /></label>}
+    {(!phone || !email) && <p className="bms-text-muted">{!phone && !email ? 'El cliente no tiene teléfono ni correo para compartir el cobro.' : !phone ? 'El cliente no tiene un número válido para WhatsApp.' : 'El cliente no tiene correo registrado.'}</p>}
+  </section>;
+}
 
 export function CobrosPublicitarios() {
   const notify = useToast();
@@ -41,7 +92,6 @@ export function CobrosPublicitarios() {
   const [spotId, setSpotId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const [delivery, setDelivery] = useState<Cobro | null>(null);
   const retry = useRef<{ fingerprint: string; id: string } | null>(null);
   const selected = spots.find(spot => String(spot.id) === spotId);
@@ -66,7 +116,6 @@ export function CobrosPublicitarios() {
     const concept = String(fields.get('concept')).trim();
     if (!concept) return;
     setError('');
-    setNotice('');
     setBusy(true);
     try {
       if (method === 'STRIPE') {
@@ -76,11 +125,11 @@ export function CobrosPublicitarios() {
         }
         const { pago } = await bmsApi.generarStripeCheckout({ id_spot: selected.id, concepto: concept, request_id: retry.current.id });
         retry.current = null;
-        setDelivery(pago);
+        setDelivery({ ...pago, cliente: selected.cliente });
       } else {
         const amount = Number(fields.get('amount'));
         const qr = await bmsApi.generarPagoQr({ id_cliente: selected.id_cliente, id_spot: selected.id, monto: amount, concepto: concept });
-        setDelivery(qr.pago);
+        setDelivery({ ...qr.pago, cliente: selected.cliente });
         notify(qr.pago.metodo_pago === 'QR_SIMULADO' ? 'QR simulado generado.' : 'QR de cobro generado.');
       }
       if (method === 'STRIPE') notify('Enlace de pago generado.');
@@ -98,7 +147,6 @@ export function CobrosPublicitarios() {
     const simulated = payment.metodo_pago === 'QR_SIMULADO';
     setBusy(true);
     setError('');
-    setNotice('');
     try {
       const { pago } = await (simulated ? bmsApi.marcarQrSimuladoPagado(reference) : bmsApi.confirmarPago(reference));
       setPayments(previous => previous.map(item => item.transaccion_id === reference ? { ...item, ...pago } : item));
@@ -119,7 +167,6 @@ export function CobrosPublicitarios() {
         <h3 className="bms-card-title">Generar cobro publicitario</h3>
         <p className="bms-text-muted">Selecciona el spot, registra el concepto acordado y entrega al cliente el QR o el enlace de pago.</p>
         {!delivery && error && <p role="alert" className="operations-error">{error}</p>}
-        {!delivery && notice && <p role="status">{notice}</p>}
         <form onSubmit={submit}>
           <fieldset className="program-editor-fields" disabled={busy}>
             <label className="bms-form-group">Spot y cliente
@@ -131,7 +178,7 @@ export function CobrosPublicitarios() {
             <label className="bms-form-group">Método de pago
               <select value={method} onChange={event => setMethod(event.target.value)}>
                 <option value="QR">QR (BOB)</option>
-                <option value="STRIPE">Stripe Checkout</option>
+                <option value="STRIPE">Enlace de cobro Stripe</option>
               </select>
             </label>
             <label className="bms-form-group">Concepto acordado<input name="concept" required maxLength={255} placeholder="Ej. Paquete de 30 pases" /></label>
@@ -152,7 +199,7 @@ export function CobrosPublicitarios() {
             <td>{formatAmount(payment.monto, payment.moneda)}</td>
             <td>{payment.estado}</td>
             <td>{payment.estado === 'PENDIENTE' && <div className="operations-actions">
-              {(payment.qr_imagen || payment.qr_cadena || payment.datos_adicionales?.checkout_url) && <button type="button" disabled={busy} onClick={() => { setError(''); setNotice(''); setDelivery(payment); }}>Ver cobro</button>}
+              {(payment.qr_imagen || payment.qr_cadena || payment.datos_adicionales?.checkout_url) && <button type="button" disabled={busy} onClick={() => { setError(''); setDelivery(payment); }}>Ver cobro</button>}
               <button type="button" disabled={busy} onClick={() => void verify(payment)}>{actionLabel(payment.metodo_pago)}</button>
             </div>}</td>
           </tr>)}</tbody>
@@ -166,20 +213,8 @@ export function CobrosPublicitarios() {
             <p className="bms-text-muted">Este QR es de demostración. Marcarlo como pagado solo cambia el estado de prueba.</p>
             {delivery.qr_cadena && <DemoQr key={delivery.qr_cadena} payload={delivery.qr_cadena} />}
           </>}
-          {delivery.datos_adicionales?.checkout_url && <div className="operations-actions">
-            <a href={delivery.datos_adicionales.checkout_url} target="_blank" rel="noreferrer">Abrir Stripe Checkout</a>
-            <button type="button" onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(delivery.datos_adicionales!.checkout_url!);
-                notify('Enlace copiado. Puedes compartirlo con el cliente.');
-              } catch {
-                notify('No se pudo copiar el enlace.', 'warning');
-                setNotice('Abre Stripe Checkout y copia el enlace desde el navegador.');
-              }
-            }}>Copiar enlace</button>
-          </div>}
+          <PaymentDelivery payment={delivery} />
           {delivery.estado === 'PENDIENTE' && <button type="button" className="bms-btn-secondary" disabled={busy} onClick={() => void verify(delivery)}>{actionLabel(delivery.metodo_pago)}</button>}
-          {notice && <p role="status">{notice}</p>}
           {error && <p role="alert" className="operations-error">{error}</p>}
         </div>
       </WorkspaceDialog>}

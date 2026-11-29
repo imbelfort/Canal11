@@ -147,7 +147,7 @@ export const ProgramadorView: React.FC<{ section: ProgrammingSection; onSectionC
                         <td>{c.nit}</td>
                         <td>{c.contacto} ({c.telefono || c.email || 'N/A'})</td>
                         <td>{c.spots?.length || 0} comerciales</td>
-                        <td><span className="bms-status-indicator status-ok">{c.estado}</span></td>
+                        <td><span className={`bms-status-indicator ${c.estado === 'ACTIVO' ? 'status-ok' : 'status-err'}`}>{c.estado}</span></td>
                       </tr>
                     ))}
                   </tbody>

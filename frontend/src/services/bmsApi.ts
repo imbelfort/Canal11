@@ -34,6 +34,8 @@ export interface ProgramCategory {
 }
 
 interface ProgramFields {
+  codigo?: string | null;
+  estado?: 'ACTIVO' | 'INACTIVO' | 'ARCHIVADO';
   titulo: string;
   id_categoria: number;
   descripcion?: string | null;

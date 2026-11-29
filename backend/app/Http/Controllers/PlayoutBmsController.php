@@ -289,6 +289,7 @@ class PlayoutBmsController extends Controller
             'descripcion' => 'nullable|string',
             'clasificacion_edad' => 'required|in:ATP,TEEN_14,ADULTO_18',
             'origen' => 'required|in:NACIONAL,INTERNACIONAL,COPRODUCCION',
+            'estado' => 'nullable|in:ACTIVO,INACTIVO,ARCHIVADO',
         ]);
 
         $programa = Programa::create([
@@ -299,7 +300,7 @@ class PlayoutBmsController extends Controller
             'clasificacion_edad' => $validated['clasificacion_edad'],
             'duracion_estandar_minutos' => $validated['duracion_estandar_minutos'],
             'origen' => $validated['origen'],
-            'estado' => 'ACTIVO',
+            'estado' => $validated['estado'] ?? 'ACTIVO',
             'fecha_registro' => Carbon::now()
         ]);
 
@@ -536,11 +537,12 @@ class PlayoutBmsController extends Controller
     public function createCliente(Request $request)
     {
         $validated = $request->validate([
-            'razon_social' => 'required|string',
-            'nit' => 'required|string|unique:cliente_publicitario,nit',
-            'contacto' => 'nullable|string',
-            'email' => 'nullable|email',
-            'telefono' => 'nullable|string'
+            'razon_social' => 'required|string|max:150',
+            'nit' => 'required|string|max:30|unique:cliente_publicitario,nit',
+            'contacto' => 'nullable|string|max:100',
+            'email' => 'nullable|email|max:150',
+            'telefono' => 'nullable|string|max:30',
+            'estado' => 'nullable|in:ACTIVO,INACTIVO',
         ]);
 
         $cliente = ClientePublicitario::create([
@@ -549,7 +551,7 @@ class PlayoutBmsController extends Controller
             'contacto' => $validated['contacto'] ?? null,
             'email' => $validated['email'] ?? null,
             'telefono' => $validated['telefono'] ?? null,
-            'estado' => 'ACTIVO'
+            'estado' => $validated['estado'] ?? 'ACTIVO'
         ]);
 
         return response()->json(['success' => true, 'cliente' => $cliente]);

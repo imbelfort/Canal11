@@ -328,9 +328,11 @@ export function ParrillaComposer({ published, onSave, onClose }: { published: bo
         </footer>
       </form>
       {editingProgram && <ProgramEditor onClose={() => setEditingProgram(false)} onSave={item => {
-        setPrograms(previous => [item, ...previous.filter(program => program.id !== item.id)]);
         setEditingProgram(false);
-        void chooseProgram(item.id);
+        if (item.estado === 'ACTIVO') {
+          setPrograms(previous => [item, ...previous.filter(program => program.id !== item.id)]);
+          void chooseProgram(item.id);
+        }
       }} />}
       {preview && <WorkspaceDialog title={preview.titulo} onClose={() => setPreview(null)}>
         <div className="workspace-dialog-body">

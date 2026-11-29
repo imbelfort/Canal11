@@ -38,7 +38,7 @@ export function ProgramCatalog() {
     setEditing(false);
     setQuery('');
     setFilter('');
-    setNotice(`«${program.titulo}» ya está disponible en Parrilla.`);
+    setNotice(program.estado === 'ACTIVO' ? `«${program.titulo}» ya está disponible en Parrilla.` : `«${program.titulo}» se guardó como ${program.estado.toLowerCase()}.`);
   };
 
   const search = query.trim().toLocaleLowerCase();

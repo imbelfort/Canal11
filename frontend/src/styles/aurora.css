@@ -228,6 +228,10 @@ body { font-size: 1rem; line-height: 1.55; }
 
 .operations-shell .bms-container, .bms-role-workspace { background: transparent; }
 .operations-shell .bms-subnav { padding: .65rem var(--layout-gutter); background: var(--color-canvas-soft); }
+.operations-shell .bms-container .bms-subnav { gap: 1.15rem; padding-block: 0; border-bottom: 1px solid var(--color-hairline); background: transparent; }
+.operations-shell .bms-container .bms-subnav .bms-tab-btn { padding: .8rem .2rem .65rem; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; color: var(--color-text-muted); }
+.operations-shell .bms-container .bms-subnav .bms-tab-btn:is(.active, :hover) { color: var(--color-accent); }
+.operations-shell .bms-container .bms-subnav .bms-tab-btn.active { border-bottom-color: var(--color-accent); }
 .operations-shell .bms-content-area { width: 100%; max-width: var(--layout-width); margin-inline: auto; padding: var(--layout-gutter); }
 .operations-shell .bms-form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
 .operations-shell .bms-grid-stats { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
@@ -321,6 +325,19 @@ body { font-size: 1rem; line-height: 1.55; }
 .workspace-dialog-header h2 { margin: 0; font-size: 1.2rem; overflow-wrap: anywhere; }
 .workspace-dialog-header p { margin: .25rem 0 0; color: var(--color-text-muted); }
 .workspace-dialog-body { padding: 1rem; }
+.workspace-dialog:has(.registration-form) { width: min(39rem, calc(100% - 1rem)); }
+.registration-form { display: grid; gap: 1rem; padding: clamp(.85rem, 3vw, 1.35rem); }
+.registration-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1rem; min-width: 0; margin: 0; padding: .75rem 0 0; border: 0; }
+.registration-fields legend { width: 100%; padding: 0 0 .4rem; border-bottom: 1px solid var(--color-hairline); color: var(--color-ink); font-weight: 700; }
+.registration-fields legend small { margin-inline-start: .25rem; color: var(--color-text-muted); font-weight: 400; }
+.registration-fields .registration-full { grid-column: 1 / -1; }
+.registration-form :is(input, select, textarea) { width: 100%; font: inherit; }
+.registration-form textarea { padding: .6rem; border: 1px solid var(--color-hairline); border-radius: 6px; color: inherit; background: var(--color-field); resize: vertical; }
+.registration-actions { display: flex; justify-content: end; flex-wrap: wrap; gap: .55rem; padding-top: .8rem; border-top: 1px solid var(--color-hairline); }
+.payment-delivery { display: grid; width: 100%; gap: .55rem; padding: .75rem; border: 1px solid var(--color-hairline); border-radius: 8px; }
+.payment-delivery :is(h3, p) { margin: 0; }
+.payment-delivery input { width: 100%; }
+@media (max-width: 540px) { .registration-fields { grid-template-columns: minmax(0, 1fr); } }
 .workspace-dialog-body.parrilla-composer { margin: 0; }
 .workspace-video { display: block; width: 100%; max-height: 70dvh; background: #050b1a; border-radius: 8px; }
 .management-metrics {

@@ -14,6 +14,8 @@ use App\Http\Middleware\RequireAdministrator;
 
 // Rutas Públicas de Autenticación
 Route::post('/auth/login', [AuthController::class, 'login']);
+Route::get('/auth/presentacion/{usuario}', [AuthController::class, 'presentationCredentials'])
+    ->whereIn('usuario', ['admin', 'programador', 'contenidos'])->middleware('throttle:30,1');
 
 // Buscador Global tipo Gmail (Público/Autenticado)
 Route::get('/search', [PlayoutBmsController::class, 'search'])->middleware('auth:sanctum');

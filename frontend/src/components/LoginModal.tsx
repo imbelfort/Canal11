@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { AlertCircle, ArrowRight, CalendarDays, Check, Eye, EyeOff, Film, LockKeyhole, ShieldCheck, UserRound } from 'lucide-react';
 import { bmsApi } from '../services/bmsApi';
+import { BASE_URL } from '../services/api/client';
 import type { UserSession } from '../context/PreferencesContext';
 import { useToast } from '../context/ToastContext';
 import '../styles/login.css';
@@ -52,12 +53,27 @@ export function LoginModal({ onLoginSuccess }: { onLoginSuccess: (user: UserSess
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const fillAccount = (account: QuickAccount) => {
+  const fillAccount = async (account: QuickAccount) => {
+    const saved = quickPasswords[account.username] ?? '';
     setSelectedRole(account.username);
     setLogin(account.username);
-    setPassword(quickPasswords[account.username] ?? '');
+    setPassword(saved);
     setShowPassword(false);
     setError('');
+    if (saved || window.location.protocol !== 'https:') return;
+
+    setLoading(true);
+    try {
+      const response = await fetch(`${BASE_URL}/auth/presentacion/${account.username}`, { cache: 'no-store' });
+      if (response.ok) {
+        const credentials = await response.json();
+        if (typeof credentials.password === 'string') setPassword(credentials.password);
+      }
+    } catch {
+      setError('No se pudo cargar el acceso rápido. Puedes escribir la contraseña.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const editCredentials = () => {
@@ -106,7 +122,7 @@ export function LoginModal({ onLoginSuccess }: { onLoginSuccess: (user: UserSess
 
           <fieldset className="login-demo" disabled={loading}>
             <legend>Acceso rápido</legend>
-            <p>{Object.keys(quickPasswords).length ? 'Elige un rol para completar los campos.' : 'Elige un rol para completar el usuario.'}</p>
+            <p>Elige un rol para completar los campos.</p>
             {quickAccounts.map(account => {
               const Icon = account.icon;
               const active = selectedRole === account.username;

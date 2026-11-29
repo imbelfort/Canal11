@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { AlertCircle, ArrowRight, CalendarDays, Check, Eye, EyeOff, Film, LockKeyhole, ShieldCheck, UserRound } from 'lucide-react';
 import { bmsApi } from '../services/bmsApi';
 import type { UserSession } from '../context/PreferencesContext';
@@ -16,6 +16,23 @@ type QuickPasswords = Partial<Record<QuickAccount['username'], string>>;
 const quickAccessKey = 'canal11_presentation_access';
 
 function initialQuickPasswords(): QuickPasswords {
+  const presentation = new URLSearchParams(window.location.hash.slice(1)).get('acceso');
+  if (presentation) {
+    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+    try {
+      const data = JSON.parse(atob(presentation.replace(/-/g, '+').replace(/_/g, '/')));
+      if (quickAccounts.every(({ username }) => typeof data[username] === 'string' && data[username])) {
+        try {
+          sessionStorage.setItem(quickAccessKey, JSON.stringify(data));
+        } catch {
+          // The presentation link also works without browser storage.
+        }
+        return data;
+      }
+    } catch {
+      // Ignore malformed presentation links.
+    }
+  }
   try {
     const saved = sessionStorage.getItem(quickAccessKey);
     if (saved) return JSON.parse(saved) ?? {};
@@ -28,8 +45,7 @@ function initialQuickPasswords(): QuickPasswords {
 export function LoginModal({ onLoginSuccess }: { onLoginSuccess: (user: UserSession) => void }) {
   const notify = useToast();
   const [selectedRole, setSelectedRole] = useState('');
-  const [quickPasswords, setQuickPasswords] = useState(initialQuickPasswords);
-  const [accessMessage, setAccessMessage] = useState('');
+  const [quickPasswords] = useState(initialQuickPasswords);
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -42,31 +58,6 @@ export function LoginModal({ onLoginSuccess }: { onLoginSuccess: (user: UserSess
     setPassword(quickPasswords[account.username] ?? '');
     setShowPassword(false);
     setError('');
-  };
-
-  const loadQuickAccess = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    try {
-      if (file.size > 8192) throw new Error();
-      const content = await file.text();
-      const credentials: QuickPasswords = {};
-      for (const account of quickAccounts) {
-        const entry = new RegExp(`^Usuario: ${account.username}\\r?\\nContrasena: (\\S+)\\r?$`, 'm').exec(content);
-        if (!entry) throw new Error();
-        credentials[account.username] = entry[1];
-      }
-      setQuickPasswords(credentials);
-      setAccessMessage('Accesos cargados. Elige un rol.');
-      try {
-        sessionStorage.setItem(quickAccessKey, JSON.stringify(credentials));
-      } catch {
-        setAccessMessage('Accesos cargados para este formulario. Elige un rol.');
-      }
-    } catch {
-      setAccessMessage('Selecciona el archivo de accesos de Canal11 con los tres usuarios.');
-    }
   };
 
   const editCredentials = () => {
@@ -115,7 +106,7 @@ export function LoginModal({ onLoginSuccess }: { onLoginSuccess: (user: UserSess
 
           <fieldset className="login-demo" disabled={loading}>
             <legend>Acceso rápido</legend>
-            <p>{Object.keys(quickPasswords).length ? 'Elige un rol para completar los campos.' : 'Carga el archivo de accesos para rellenar también la contraseña.'}</p>
+            <p>{Object.keys(quickPasswords).length ? 'Elige un rol para completar los campos.' : 'Elige un rol para completar el usuario.'}</p>
             {quickAccounts.map(account => {
               const Icon = account.icon;
               const active = selectedRole === account.username;
@@ -128,9 +119,6 @@ export function LoginModal({ onLoginSuccess }: { onLoginSuccess: (user: UserSess
                 </button>
               );
             })}
-            <label htmlFor="login-access-file">Cargar archivo de accesos</label>
-            <input id="login-access-file" type="file" accept=".txt,text/plain" onChange={loadQuickAccess} />
-            {accessMessage && <p role="status">{accessMessage}</p>}
           </fieldset>
 
         <form className="login-form" onSubmit={handleSubmit} aria-busy={loading}>

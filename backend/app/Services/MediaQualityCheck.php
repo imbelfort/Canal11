@@ -35,7 +35,7 @@ class MediaQualityCheck
         }
 
         $process = new Process([$binary, '-v', 'error', '-protocol_whitelist', 'file',
-            '-show_entries', 'format=duration,format_name,bit_rate:stream=codec_type,codec_name,width,height,avg_frame_rate,bit_rate,channels,sample_rate:stream_disposition=attached_pic',
+            '-show_entries', 'format=duration,format_name,bit_rate:stream=codec_type,codec_name,profile,width,height,display_aspect_ratio,pix_fmt,field_order,avg_frame_rate,bit_rate,channels,channel_layout,sample_rate:stream_disposition=attached_pic',
             '-of', 'json', '-i', $disk->path($path)], timeout: 25);
         try {
             $process->run();

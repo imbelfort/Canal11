@@ -9,8 +9,8 @@ export interface MediaQuality {
   extension?: string;
   format_name?: string | null;
   bit_rate?: number | null;
-  video?: { codec_name?: string; width?: number; height?: number; avg_frame_rate?: string; bit_rate?: string } | null;
-  audio?: { codec_name?: string; channels?: number; sample_rate?: string } | null;
+  video?: { codec_name?: string; profile?: string; width?: number; height?: number; display_aspect_ratio?: string; pix_fmt?: string; field_order?: string; avg_frame_rate?: string; bit_rate?: string } | null;
+  audio?: { codec_name?: string; channels?: number; channel_layout?: string; sample_rate?: string; bit_rate?: string } | null;
   operator_note?: { text: string; author: string; updated_at: string };
 }
 

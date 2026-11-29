@@ -1,9 +1,8 @@
 ﻿import { useEffect, useState } from 'react';
-import { Play } from 'lucide-react';
 import { WorkspaceDialog } from '../Common/WorkspaceDialog';
-import { MediaDetails } from '../Common/MediaDetails';
+import { MediaDetails, mediaDuration } from '../Common/MediaDetails';
 import { requestJson } from '../../services/api/client';
-import { mediaHeaders, type CatalogFile } from '../../services/parrillaMedia';
+import { mediaHeaders, qualityLabels, type CatalogFile } from '../../services/parrillaMedia';
 
 export function ProgramMediaDialog({ program, onClose }: { program: { id: number; titulo: string }; onClose: () => void }) {
   const [files, setFiles] = useState<CatalogFile[] | null>(null);
@@ -22,23 +21,23 @@ export function ProgramMediaDialog({ program, onClose }: { program: { id: number
     <WorkspaceDialog wide title={`Archivos de ${program.titulo}`} onClose={onClose}>
       <div className="workspace-dialog-body">
         {error ? <p className="operations-error" role="alert">{error}</p> : files === null ? <p role="status">Cargando archivos…</p> : !files.length ? <p>Contenidos todavía no ha asociado archivos a este programa.</p> : (
-          <ul className="program-media-list">
-            {files.map(file => (
-              <li key={file.id}>
-                <div className="program-media-heading">
-                  <strong>{file.titulo}</strong>
-                  {/^(?:https?:\/\/|\/(?!\/))/i.test(file.ruta ?? '') && <div className="operations-actions">
-                    <button type="button" onClick={() => setPreview(file)}><Play size={15} /> Vista previa</button>
-                  </div>}
-                </div>
-                <MediaDetails file={file} />
-              </li>
-            ))}
-          </ul>
+          <div className="bms-table-container"><table className="bms-table">
+            <thead><tr><th scope="col">Material</th><th scope="col">Duración</th><th scope="col">Estado técnico</th><th scope="col">Observación</th><th scope="col">Acciones</th></tr></thead>
+            <tbody>{files.map(file => <tr key={file.id}>
+              <td><strong>{file.titulo}</strong><small>{file.origen}</small></td>
+              <td>{file.duracion_ms > 0 ? mediaDuration(file.duracion_ms) : '—'}</td>
+              <td>{file.qc ? qualityLabels[file.qc.status] : file.estado_mam ?? 'Sin análisis'}</td>
+              <td className="mam-note"><span>{file.qc?.operator_note?.text ?? file.nota_qc ?? '—'}</span></td>
+              <td><button type="button" className="bms-btn-secondary" aria-label={`Ficha de ${file.titulo}`} onClick={() => setPreview(file)}>Ficha</button></td>
+            </tr>)}</tbody>
+          </table></div>
         )}
       </div>
       {preview && <WorkspaceDialog title={preview.titulo} onClose={() => setPreview(null)}>
-        <div className="workspace-dialog-body"><video className="workspace-video" src={preview.ruta} controls playsInline preload="metadata" /></div>
+        <div className="workspace-dialog-body qc-review">
+          <MediaDetails file={preview} />
+          {/^(?:https?:\/\/|\/(?!\/))/i.test(preview.ruta ?? '') && <video className="workspace-video" src={preview.ruta} controls playsInline preload="none" />}
+        </div>
       </WorkspaceDialog>}
     </WorkspaceDialog>
   );

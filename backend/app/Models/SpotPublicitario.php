@@ -36,6 +36,11 @@ class SpotPublicitario extends Model
 
     public function vigenteEn(string $date): bool
     {
-        return $this->estado === 'ACTIVO' && $this->fecha_vigencia_inicio <= $date && $date <= $this->fecha_vigencia_fin;
+        return $this->activoParaCobro() && $this->fecha_vigencia_inicio <= $date && $date <= $this->fecha_vigencia_fin;
+    }
+
+    public function activoParaCobro(): bool
+    {
+        return $this->estado === 'ACTIVO' && $this->cliente?->estado === 'ACTIVO';
     }
 }

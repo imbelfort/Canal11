@@ -17,17 +17,17 @@ export function RoleBasedPlayoutView({ areas, destination, onNavigate, onOpenPar
 
   return (
     <div className="bms-role-workspace" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div className="operations-actions bms-subnav">
-        <button onClick={onOpenParrilla}>{areas.length === 1 && areas[0] === 'qc' ? 'Ver Parrilla de hoy' : 'Abrir Parrilla'}</button>
-        {areas.length > 1 && areas.map(area => (
+      {areas.length > 1 && <nav className="operations-actions bms-subnav bms-area-nav" aria-label="Áreas de Gestión BMS">
+        {areas.map(area => (
           <button key={area} className="bms-area-button" aria-pressed={destination.area === area}
-            onClick={() => onNavigate(bmsHome[area])}>{areaLabels[area]}</button>
+            type="button" onClick={() => onNavigate(bmsHome[area])}>{areaLabels[area]}</button>
         ))}
-      </div>
+      </nav>}
       <div style={{ flex: 1, overflow: 'hidden' }}>
         {destination.area === 'admin' && <AdminView section={destination.section}
           onSectionChange={section => onNavigate({ area: 'admin', section })} />}
         {destination.area === 'programacion' && <ProgramadorView section={destination.section}
+          onOpenParrilla={onOpenParrilla}
           onSectionChange={section => onNavigate({ area: 'programacion', section })} />}
         {destination.area === 'qc' && <ContenidosQCView />}
       </div>

@@ -34,8 +34,6 @@ export interface ProgramCategory {
 }
 
 interface ProgramFields {
-  codigo?: string | null;
-  estado?: 'ACTIVO' | 'INACTIVO' | 'ARCHIVADO';
   titulo: string;
   id_categoria: number;
   descripcion?: string | null;
@@ -128,6 +126,12 @@ export const bmsApi = {
       body: JSON.stringify(data),
     }),
   getProgramas: (signal?: AbortSignal) => requestJson<CatalogProgram[]>(`${BASE_URL}/v1/programas`, { signal }),
+  updateProgramStatus: (id: number, estado: CatalogProgram['estado']) =>
+    requestJson<{ programa: CatalogProgram }>(`${BASE_URL}/v1/programas/${id}/estado`, {
+      method: 'PATCH',
+      headers: adminHeaders(),
+      body: JSON.stringify({ estado }),
+    }),
   createPrograma: async (data: ProgramFields) =>
     requestJson<{ programa: CatalogProgram }>(`${BASE_URL}/v1/programas`, {
       method: 'POST',
@@ -180,6 +184,10 @@ export const bmsApi = {
 
   // CU6: Clientes, Spots y Pautas
   getClientes: () => requestJson<any[]>(`${BASE_URL}/v1/clientes`),
+  updateClientStatus: (id: number, estado: 'ACTIVO' | 'INACTIVO') =>
+    requestJson<{ cliente: any }>(`${BASE_URL}/v1/clientes/${id}/estado`, {
+      method: 'PATCH', headers: adminHeaders(), body: JSON.stringify({ estado }),
+    }),
   createCliente: (data: any) =>
     requestJson<{ success: boolean; cliente?: any; message?: string }>(`${BASE_URL}/v1/clientes`, {
       method: 'POST',
@@ -187,13 +195,19 @@ export const bmsApi = {
       body: JSON.stringify(data),
     }),
   getSpots: async () => requestJson<any[]>(`${BASE_URL}/v1/spots`),
-  createSpot: async (data: { id_cliente: number; titulo_spot: string; duracion_segundos: number; id_archivo_parrilla: number | null; fecha_vigencia_inicio?: string | null; fecha_vigencia_fin?: string | null }) =>
+  updateSpotStatus: (id: number, estado: 'ACTIVO' | 'SUSPENDIDO' | 'VENCIDO') =>
+    requestJson<{ spot: any }>(`${BASE_URL}/v1/spots/${id}/estado`, {
+      method: 'PATCH', headers: adminHeaders(), body: JSON.stringify({ estado }),
+    }),
+  createSpot: async (data: { id_cliente: number; titulo_spot: string; duracion_segundos: number; id_archivo_parrilla: number | null; fecha_vigencia_inicio?: string | null; fecha_vigencia_fin?: string | null; codigo_spot?: string | null; estado?: string }) =>
     requestJson(`${BASE_URL}/v1/spots`, {
       method: 'POST',
       headers: adminHeaders(),
       body: JSON.stringify(data),
     }),
   getPautas: async () => requestJson<any[]>(`${BASE_URL}/v1/pautas`),
+  cancelPauta: (id: number) =>
+    requestJson<{ success: boolean }>(`${BASE_URL}/v1/pautas/${id}`, { method: 'DELETE', headers: adminHeaders() }),
   createPauta: async (data: { id_item_parrilla: number; id_spot: number; tanda_bloque: string }) =>
     requestJson(`${BASE_URL}/v1/pautas`, {
       method: 'POST',

@@ -1,10 +1,10 @@
 import { useToast } from '../../context/ToastContext';
 import { useEffect, useRef, useState } from 'react';
-import { MessageSquare, RefreshCw, Upload } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileVideo, Folder, LibraryBig, MessageSquare, RefreshCw, Upload, X } from 'lucide-react';
 import { WorkspaceDialog } from '../Common/WorkspaceDialog';
 import { bmsApi } from '../../services/bmsApi';
 import { requestJson } from '../../services/api/client';
-import { type AnalysisProgress, type UploadProgress, mediaHeaders, qualityLabels, reanalyzeCatalogVideo, uploadCatalogVideo, type MediaQuality } from '../../services/parrillaMedia';
+import { type AnalysisProgress, type UploadProgress, catalogVideoSizeLimit, mediaHeaders, qualityLabels, reanalyzeCatalogVideo, uploadCatalogVideo, type MediaQuality } from '../../services/parrillaMedia';
 import { mediaDuration } from '../Common/MediaDetails';
 
 interface QualityFile {
@@ -12,17 +12,27 @@ interface QualityFile {
   titulo: string;
   ruta: string;
   duracion_ms: number;
+  created_at?: string;
   qc: MediaQuality | null;
   programa: { id: number; titulo: string } | null;
   spots: { id: number; titulo_spot: string }[];
 }
 
 type UploadResult = QualityFile & { name: string };
+interface MamPage {
+  files: QualityFile[];
+  months: { month: string; count: number }[];
+  total: number;
+  pages: number;
+}
 
 const megabytes = (value: number) => (value / 1_000_000).toFixed(2);
+const fileKey = (file: File) => JSON.stringify([file.name, file.size, file.lastModified]);
 const metric = (value?: number | string | null) =>
   value && Number(value) > 0 ? `${(Number(value) / 1_000_000).toFixed(2)} Mbps` : '—';
 const date = new Intl.DateTimeFormat('es-BO', { timeZone: 'America/La_Paz', dateStyle: 'short', timeStyle: 'short' });
+const monthFormat = new Intl.DateTimeFormat('es-BO', { timeZone: 'UTC', month: 'long', year: 'numeric' });
+const monthLabel = (month: string) => monthFormat.format(new Date(`${month}-01T00:00:00Z`));
 const resolution = (qc?: MediaQuality | null) => qc?.video?.width && qc.video.height ? `${qc.video.width} × ${qc.video.height}` : '—';
 const duration = (file: QualityFile) => {
   const ms = file.qc?.duration_ms || file.duracion_ms;
@@ -94,6 +104,23 @@ function QualityProgress({ title, percent, message }: { title: string; percent: 
   );
 }
 
+function IngestProgress({ progress, file }: { progress: UploadProgress; file: string }) {
+  const [clock, setClock] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const elapsed = Math.max(0, Math.floor((clock - progress.updatedAt) / 1000));
+  if (progress.phase === 'qc') {
+    return <QualityProgress title="Verificando video y audio" percent={null}
+      message={`${file} · Transferencia completa · ${elapsed} s esperando el informe del servidor`} />;
+  }
+  const sent = progress.totalBytes === null ? `${megabytes(progress.bytesSent)} MB enviados`
+    : `${megabytes(progress.bytesSent)} de ${megabytes(progress.totalBytes)} MB enviados`;
+  return <QualityProgress title="Subiendo video" percent={progress.percent}
+    message={`${file} · ${sent}${elapsed >= 5 ? ` · Sin nuevos datos de progreso hace ${elapsed} s` : ''}`} />;
+}
+
 function QualityFindings({ qc }: { qc?: MediaQuality | null }) {
   const note = qc?.operator_note;
   return (
@@ -114,10 +141,18 @@ export function ContenidosQCView() {
   const notify = useToast();
   const [programs, setPrograms] = useState<{ id: number; titulo: string }[]>([]);
   const [files, setFiles] = useState<QualityFile[]>([]);
+  const [months, setMonths] = useState<MamPage['months']>([]);
+  const [month, setMonth] = useState('');
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [total, setTotal] = useState(0);
   const [program, setProgram] = useState('');
   const [uploadProgram, setUploadProgram] = useState('');
   const [ingestOpen, setIngestOpen] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [queueWarnings, setQueueWarnings] = useState<string[]>([]);
+  const [draggingFiles, setDraggingFiles] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
   const [results, setResults] = useState<UploadResult[]>([]);
   const [query, setQuery] = useState('');
@@ -146,7 +181,9 @@ export function ContenidosQCView() {
   const [fileError, setFileError] = useState('');
 
   useEffect(() => {
-    if (ingestOpen && !busy && results.length) uploadReport.current?.scrollIntoView({ block: 'start' });
+    if (ingestOpen && !busy && results.length && window.matchMedia('(max-width: 850px)').matches) {
+      uploadReport.current?.scrollIntoView({ block: 'start' });
+    }
   }, [ingestOpen, busy, results.length]);
 
   useEffect(() => {
@@ -160,27 +197,58 @@ export function ContenidosQCView() {
     const controller = new AbortController();
     setLoadingFiles(true);
     const timer = window.setTimeout(() => {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams({ mam: '1', page: String(page) });
+      if (month) params.set('month', month);
       if (program) params.set('program_id', program);
       if (query.trim()) params.set('q', query.trim());
       if (qcStatus) params.set('qc_status', qcStatus);
-      requestJson<QualityFile[]>(`/api/parrilla/qc?${params}`, { headers: mediaHeaders(), signal: controller.signal })
-        .then(data => { if (!controller.signal.aborted) { setFiles(data); setFileError(''); } })
+      requestJson<MamPage>(`/api/parrilla/qc?${params}`, { headers: mediaHeaders(), signal: controller.signal })
+        .then(data => {
+          if (controller.signal.aborted) return;
+          setMonths(data.months);
+          setPages(data.pages);
+          setTotal(data.total);
+          if (page > data.pages) { setPage(data.pages); return; }
+          setFiles(data.files);
+          setFileError('');
+        })
         .catch(err => { if (!controller.signal.aborted) setFileError(err.message); })
         .finally(() => { if (!controller.signal.aborted) setLoadingFiles(false); });
     }, 160);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [program, query, qcStatus, revision]);
+  }, [program, query, qcStatus, month, page, revision]);
 
   const openIngest = (file: QualityFile | null = null) => {
     setCorrecting(file);
     setUploadProgram(file ? String(file.programa?.id ?? 'spot') : program);
     setPendingFiles([]);
+    setQueueWarnings([]);
+    setDraggingFiles(false);
     setResults([]);
     setActiveUpload(null);
     setFeedback('');
     setError('');
     setIngestOpen(true);
+  };
+
+  const queueFiles = (selected: File[]) => {
+    if (operationInProgress || !selected.length) return;
+    const names = new Set(pendingFiles.map(fileKey));
+    const rejected: string[] = [];
+    const added: File[] = [];
+    for (const file of selected) {
+      const issue = !file.size ? 'archivo vacío' : file.size > catalogVideoSizeLimit ? 'supera 500 MB'
+        : !/\.(mp4|webm|og[gv])$/i.test(file.name) && !['video/mp4', 'video/webm', 'video/ogg'].includes(file.type)
+          ? 'formato no admitido' : names.has(fileKey(file)) ? 'ya está en la cola' : '';
+      if (issue) {
+        rejected.push(`${file.name}: ${issue}.`);
+      } else {
+        names.add(fileKey(file));
+        added.push(file);
+      }
+    }
+    setPendingFiles(previous => [...previous, ...added]);
+    setQueueWarnings(rejected);
   };
 
   const openNote = (id: number, title: string, qc?: MediaQuality | null) => {
@@ -217,6 +285,8 @@ export function ContenidosQCView() {
     if (!pendingFiles.length || !uploadProgram || operationInProgress) return;
     setError('');
     setFeedback('');
+    setBusy(pendingFiles[0].name);
+    setQueueWarnings([]);
     const currentResults: UploadResult[] = [];
     const programId = uploadProgram === 'spot' ? null : Number(uploadProgram);
     try {
@@ -252,6 +322,8 @@ export function ContenidosQCView() {
         setProgram(programId ? String(programId) : '');
         setQuery('');
         setQcStatus('');
+        setMonth('');
+        setPage(1);
         const approved = currentResults.filter(result => result.qc?.status === 'APROBADO_TECNICO').length;
         const observed = currentResults.filter(result => result.qc?.status === 'OBSERVADO').length;
         const complete = currentResults.length === pendingFiles.length && approved === currentResults.length;
@@ -298,6 +370,7 @@ export function ContenidosQCView() {
       });
       setFiles(previous => previous.flatMap(file => file.id !== updated.id ? [file]
         : !program || String(updated.programa?.id) === program ? [updated] : []));
+      setRevision(value => value + 1);
       notify(updated.programa ? 'Vínculo con el programa actualizado.' : 'Archivo desvinculado del programa.');
       setFeedback(updated.programa ? `Archivo vinculado a ${updated.programa.titulo}.` : 'Archivo desvinculado y conservado en MAM.');
       setError('');
@@ -316,23 +389,35 @@ export function ContenidosQCView() {
       <div className="bms-content-area">
         <section className="bms-card quality-view">
           <header className="program-catalog-header">
-            <div><h1>MAM · Catálogo de archivos</h1><p className="bms-text-muted">{loadingFiles ? 'Actualizando catálogo…' : `${files.length} archivos en la vista`}</p></div>
+            <div><h1>MAM · Catálogo de archivos</h1><p className="bms-text-muted">{loadingFiles ? 'Actualizando catálogo…' : `${total} ${total === 1 ? 'archivo' : 'archivos'} · ${month ? monthLabel(month) : 'Todos los meses'}`}</p></div>
             <div className="operations-actions">
               <button type="button" className="parrilla-primary" aria-haspopup="dialog" onClick={() => openIngest()} disabled={operationInProgress}><Upload size={16} /> Ingestar videos</button>
             </div>
           </header>
           {(!ingestOpen && (error || fileError || programError)) && <p className="operations-error" role="alert">{error || fileError || programError}</p>}
           {!ingestOpen && feedback && <p role="status">{feedback}</p>}
+          <div className="mam-workspace">
+          <nav className="mam-folders" aria-label="Colecciones por fecha de ingesta">
+            <h2>Mes de ingesta</h2>
+            <div>
+              <button type="button" aria-pressed={!month} onClick={() => { setMonth(''); setPage(1); }}><LibraryBig size={15} aria-hidden="true" /> Todos los meses</button>
+              {months.map(item => <button type="button" key={item.month} aria-pressed={month === item.month}
+                onClick={() => { setMonth(item.month); setPage(1); }}>
+                <Folder size={15} aria-hidden="true" /><span>{monthLabel(item.month)}</span><small>{item.count}</small>
+              </button>)}
+            </div>
+          </nav>
+          <div className="mam-content">
           <div className="quality-toolbar">
-            <label className="bms-form-group">Buscar archivo<input type="search" maxLength={150} value={query} onChange={event => setQuery(event.target.value)} /></label>
+            <label className="bms-form-group">Buscar archivo<input type="search" maxLength={150} value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>
             <label className="bms-form-group">Filtrar por programa
-              <select value={program} onChange={event => setProgram(event.target.value)}>
+              <select value={program} onChange={event => { setProgram(event.target.value); setPage(1); }}>
                 <option value="">Todos los programas</option>
                 {programs.map(item => <option key={item.id} value={item.id}>{item.titulo}</option>)}
               </select>
             </label>
             <label className="bms-form-group">Estado técnico
-              <select value={qcStatus} onChange={event => setQcStatus(event.target.value)}>
+              <select value={qcStatus} onChange={event => { setQcStatus(event.target.value); setPage(1); }}>
                 <option value="">Todos los estados</option>
                 {Object.entries(qualityLabels).map(([status, label]) => <option key={status} value={status}>{label}</option>)}
               </select>
@@ -340,12 +425,13 @@ export function ContenidosQCView() {
           </div>
           {files.length ? <div className="bms-table-container" aria-busy={loadingFiles}>
             <table className="bms-table mam-table">
-              <thead><tr><th scope="col">Material</th><th scope="col">Vínculo</th><th scope="col">Formato</th><th scope="col">Duración</th><th scope="col">Control técnico</th><th scope="col">Observación</th><th scope="col">Acciones</th></tr></thead>
+              <thead><tr><th scope="col">Material</th><th scope="col">Vínculo</th><th scope="col">Formato</th><th scope="col">Duración</th><th scope="col">Ingesta</th><th scope="col">Control técnico</th><th scope="col">Observación</th><th scope="col">Acciones</th></tr></thead>
               <tbody>{files.map(file => <tr key={file.id}>
                 <td><strong>{file.titulo}</strong><small>MAM #{file.id}</small></td>
                 <td>{placement(file)}</td>
                 <td>{format(file)}<small>{resolution(file.qc)}</small></td>
                 <td>{duration(file)}</td>
+                <td>{file.created_at ? date.format(new Date(file.created_at)) : '—'}</td>
                 <td><QualityBadge qc={file.qc} />{file.qc?.checked_at && <small>{date.format(new Date(file.qc.checked_at))}</small>}</td>
                 <td className="mam-note"><span>{file.qc?.operator_note?.text ?? '—'}</span></td>
                 <td><div className="operations-actions">
@@ -355,61 +441,104 @@ export function ContenidosQCView() {
               </tr>)}</tbody>
             </table>
           </div> : <p role="status">{loadingFiles ? 'Cargando archivos…' : 'No hay archivos para los filtros seleccionados.'}</p>}
+          {pages > 1 && <nav className="operations-actions mam-pagination" aria-label="Páginas del catálogo">
+            <button type="button" aria-label="Página anterior" disabled={page <= 1 || loadingFiles} onClick={() => setPage(value => value - 1)}><ChevronLeft size={16} /></button>
+            <small>Página {page} de {pages}</small>
+            <button type="button" aria-label="Página siguiente" disabled={page >= pages || loadingFiles} onClick={() => setPage(value => value + 1)}><ChevronRight size={16} /></button>
+          </nav>}
+          </div>
+          </div>
         </section>
-        {ingestOpen && <WorkspaceDialog wide title={correcting ? 'Ingestar versión corregida' : 'Ingesta de videos'} description={correcting ? correcting.titulo : 'Elige el destino y los archivos. El sistema los verifica al guardarlos.'} busy={Boolean(busy)} onClose={() => setIngestOpen(false)}>
-          <form className="workspace-dialog-body quality-ingest" onSubmit={event => { event.preventDefault(); void upload(); }}>
-            {correcting && <div className="quality-findings">
-              <small>La versión corregida se guardará como otro archivo y pasará por control técnico. El original conserva sus observaciones.</small>
-              {correcting.spots.length > 0 && <small>Cuando el archivo apruebe, Programación puede vincularlo desde Spots publicitarios.</small>}
-            </div>}
-            <label className="bms-form-group">Destino
-              <select value={uploadProgram} required disabled={Boolean(busy)} onChange={event => setUploadProgram(event.target.value)}>
-                <option value="">Selecciona un destino</option>
-                <option value="spot">Spot (sin programa)</option>
-                {programs.map(item => <option key={item.id} value={item.id}>{item.titulo}</option>)}
-              </select>
-            </label>
-            {!programs.length && <p>Registra el programa en Programas para poder asociarle videos.</p>}
-            <label className="operations-upload"><Upload size={16} /> Seleccionar videos
-              <input type="file" aria-label="Seleccionar videos" accept="video/mp4,video/webm,video/ogg,.ogv" multiple disabled={Boolean(busy)} onChange={event => {
-                const selected = Array.from(event.currentTarget.files ?? []);
-                event.currentTarget.value = '';
-                if (selected.length) setPendingFiles(selected);
-              }} />
-            </label>
-            <small>Formatos para playout web: MP4, WebM y Ogg.</small>
-            <div className="operations-actions"><button type="submit" className="parrilla-primary" disabled={Boolean(busy) || !uploadProgram || !pendingFiles.length}>
-              {uploadProgress?.phase === 'qc' ? 'Revisando video…' : busy ? 'Subiendo video…' : 'Ingestar y analizar'}
-            </button></div>
-            {uploadProgress?.phase === 'upload' && <QualityProgress title="Subiendo video" percent={uploadProgress.percent} message={busy} />}
-            {uploadProgress?.phase === 'qc' && <QualityProgress title="Revisando el video" percent={null} message={`Subida completa (100%). Revisando: ${busy}`} />}
-            {pendingFiles.length > 0 && !busy && <ul>{pendingFiles.map((file, index) => <li key={`${file.name}-${index}`}>{file.name}</li>)}</ul>}
-            {!busy && feedback && <p role="status">{feedback}</p>}
-            {results.length > 0 && <section ref={uploadReport} className="qc-ingest-results" aria-label="Resultados de la ingesta">
-              <h3>Informe de ingesta</h3>
-              <ul className="qc-result-list">
-                {results.map(result => <li key={result.id}>
-                  <button type="button" aria-pressed={activeUpload === result.id} onClick={() => setActiveUpload(result.id)}>
-                    <span>{result.name}</span><QualityBadge qc={result.qc} />
-                  </button>
-                </li>)}
-              </ul>
-              {results.filter(result => result.id === activeUpload).map(result => <div key={result.id}>
-                <QualityReport file={result} />
-                <div className="operations-actions">
-                  <button type="button" disabled={operationInProgress} onClick={() => openNote(result.id, result.name, result.qc)}>
-                    <MessageSquare size={15} /> {result.qc?.operator_note ? 'Editar observación' : 'Agregar observación'}
-                  </button>
+        {ingestOpen && <WorkspaceDialog wide="full" title={correcting ? 'Ingestar versión corregida' : 'Ingesta de videos'}
+          description={correcting ? `Material de origen: ${correcting.titulo}` : undefined} busy={Boolean(busy)} onClose={() => setIngestOpen(false)}>
+          <form className="workspace-dialog-body mam-ingest" onSubmit={event => { event.preventDefault(); void upload(); }}>
+            <div className="mam-ingest-workspace">
+              <section className="mam-ingest-panel mam-ingest-queue" aria-label="Destino y cola de ingesta">
+                <h3>Destino y cola</h3>
+                {correcting && <p className="bms-text-muted">La versión corregida tendrá su propio informe. El archivo original conserva sus observaciones.</p>}
+                <label className="bms-form-group">Vincular a
+                  <select value={uploadProgram} required disabled={Boolean(busy)} onChange={event => setUploadProgram(event.target.value)}>
+                    <option value="">Selecciona un destino</option>
+                    <option value="spot">Sin programa / material para spot</option>
+                    {programs.map(item => <option key={item.id} value={item.id}>{item.titulo}</option>)}
+                  </select>
+                </label>
+                <div className="mam-ingest-drop" data-dragging={draggingFiles} data-disabled={Boolean(busy)}
+                  onDragOver={event => { event.preventDefault(); if (!busy) setDraggingFiles(true); }}
+                  onDragLeave={() => setDraggingFiles(false)}
+                  onDrop={event => {
+                    event.preventDefault();
+                    setDraggingFiles(false);
+                    queueFiles(Array.from(event.dataTransfer.files));
+                  }}>
+                  <Upload size={23} aria-hidden="true" />
+                  <strong>Arrastra los videos aquí</strong>
+                  <small>MP4, WebM y Ogg · Hasta 500 MB por archivo</small>
+                  <input ref={fileInput} hidden type="file" aria-label="Seleccionar videos" accept="video/mp4,video/webm,video/ogg,.mp4,.webm,.ogg,.ogv"
+                    multiple disabled={Boolean(busy)} onChange={event => {
+                      queueFiles(Array.from(event.currentTarget.files ?? []));
+                      event.currentTarget.value = '';
+                    }} />
+                  <button type="button" className="bms-btn-secondary" disabled={Boolean(busy)} onClick={() => fileInput.current?.click()}>Seleccionar videos</button>
                 </div>
-              </div>)}
-            </section>}
-            {error && <p className="operations-error" role="alert">{error}</p>}
+                <div className="mam-ingest-queue-heading"><h4>Archivos por procesar</h4><small>{pendingFiles.length} · {megabytes(pendingFiles.reduce((size, file) => size + file.size, 0))} MB</small></div>
+                {!pendingFiles.length && <p className="mam-ingest-empty">Sin archivos en la cola.</p>}
+                {pendingFiles.length > 0 && <ul className="mam-ingest-files">
+                  {pendingFiles.map((file, index) => <li key={fileKey(file)}>
+                    <FileVideo size={16} aria-hidden="true" />
+                    <div><strong>{file.name}</strong><small>{megabytes(file.size)} MB · {busy && index === 0 ? (uploadProgress?.phase === 'qc' ? 'Verificando' : 'Subiendo') : error && index === 0 ? 'Requiere atención' : 'En espera'}</small></div>
+                    <button type="button" title="Quitar de la cola" aria-label={`Quitar ${file.name}`} disabled={Boolean(busy)} onClick={() => {
+                      setPendingFiles(previous => previous.filter(item => fileKey(item) !== fileKey(file)));
+                      if (index === 0) setError('');
+                    }}><X size={16} aria-hidden="true" /></button>
+                  </li>)}
+                </ul>}
+                {queueWarnings.length > 0 && <ul className="operations-error mam-ingest-warnings" role="status">{queueWarnings.map((warning, index) => <li key={`${warning}-${index}`}>{warning}</li>)}</ul>}
+              </section>
+
+              <section ref={uploadReport} className="mam-ingest-panel qc-ingest-results" aria-label="Resultados de la ingesta">
+                <div className="mam-ingest-queue-heading"><h3>Control técnico</h3><small>{results.length} {results.length === 1 ? 'archivo procesado' : 'archivos procesados'}</small></div>
+                {uploadProgress && <IngestProgress progress={uploadProgress} file={busy} />}
+                {error && <p className="operations-error" role="alert">{error}</p>}
+                {!results.length && !busy && <div className="mam-ingest-placeholder">
+                  <FileVideo size={28} aria-hidden="true" />
+                  <p>El informe de cada archivo aparecerá aquí al terminar la verificación.</p>
+                </div>}
+                {results.length > 0 && <>
+                  <ul className="qc-result-list" aria-label="Archivos procesados">
+                    {results.map(result => <li key={result.id}>
+                      <button type="button" aria-pressed={activeUpload === result.id} onClick={() => setActiveUpload(result.id)}>
+                        <span>{result.name}</span><QualityBadge qc={result.qc} />
+                      </button>
+                    </li>)}
+                  </ul>
+                  {results.filter(result => result.id === activeUpload).map(result => <div key={result.id} className="mam-ingest-report">
+                    <header className="mam-ingest-queue-heading"><h4>{result.titulo}</h4><small>MAM #{result.id} · {placement(result)}</small></header>
+                    <QualityReport file={result} />
+                    <div className="operations-actions">
+                      <button type="button" disabled={operationInProgress} onClick={() => openNote(result.id, result.name, result.qc)}>
+                        <MessageSquare size={15} /> {result.qc?.operator_note ? 'Editar observación' : 'Agregar observación'}
+                      </button>
+                    </div>
+                  </div>)}
+                </>}
+              </section>
+            </div>
+            <footer className="mam-ingest-footer">
+              <small role="status">{busy ? `Procesando ${busy}` : feedback || (pendingFiles.length ? `${pendingFiles.length} en cola` : 'Selecciona los videos que deseas ingestar.')}</small>
+              <div className="operations-actions">
+                <button type="button" disabled={Boolean(busy)} onClick={() => setIngestOpen(false)}>{results.length ? 'Cerrar' : 'Cancelar'}</button>
+                <button type="submit" className="parrilla-primary" disabled={operationInProgress || !uploadProgram || !pendingFiles.length}>
+                  {uploadProgress?.phase === 'qc' ? 'Verificando…' : busy ? 'Subiendo…' : error ? 'Reintentar ingesta' : 'Ingestar y analizar'}
+                </button>
+              </div>
+            </footer>
           </form>
         </WorkspaceDialog>}
-        {review && <WorkspaceDialog wide title={review.titulo} description={`MAM #${review.id} · ${placement(review)}`} busy={Boolean(analysisProgress)}
+        {review && <WorkspaceDialog wide="full" title={review.titulo} description={`Ficha técnica · MAM #${review.id} · ${placement(review)}`} busy={Boolean(analysisProgress)}
           onClose={() => setReview(null)}>
           <div className="workspace-dialog-body qc-review">
-            <div className="operations-actions">
+            <div className="operations-actions qc-review-toolbar">
               <button type="button" disabled={operationInProgress} onClick={() => void analyze(review)}><RefreshCw size={15} /> {review.qc?.checked_at ? 'Volver a verificar' : 'Verificar'}</button>
               <button type="button" disabled={operationInProgress} onClick={() => openNote(review.id, review.titulo, review.qc)}>
                 <MessageSquare size={15} /> {review.qc?.operator_note ? 'Editar observación' : 'Agregar observación'}
@@ -426,12 +555,14 @@ export function ContenidosQCView() {
             </div>
             {analysisProgress?.id === review.id && <QualityProgress percent={analysisProgress.progress.percent} title={analysisMessages[analysisProgress.progress.stage]} message="Analizando el archivo." />}
             {analysisError && <p className="operations-error" role="alert">{analysisError}</p>}
-            <QualityReport file={review} />
-            <details className="qc-file-preview">
-              <summary>Vista previa y archivo</summary>
-              <video className="workspace-video" controls playsInline src={review.ruta} preload="none" />
-              <a href={review.ruta} target="_blank" rel="noreferrer">Abrir archivo</a>
-            </details>
+            <div className="qc-review-layout">
+              <section className="qc-file-monitor" aria-label="Vista previa">
+                <div><h3>Vista previa</h3><small>{format(review)} · {resolution(review.qc)} · {duration(review)}</small></div>
+                <video className="workspace-video" controls playsInline src={review.ruta} preload="metadata" aria-label={`Vista previa de ${review.titulo}`} />
+                <a href={review.ruta} target="_blank" rel="noreferrer">Abrir archivo</a>
+              </section>
+              <QualityReport file={review} />
+            </div>
           </div>
         </WorkspaceDialog>}
         {noteTarget && <WorkspaceDialog title="Observación de control técnico" description={noteTarget.title} busy={noteSaving} onClose={() => setNoteTarget(null)}>

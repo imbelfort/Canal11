@@ -9,7 +9,7 @@ class ArchivoParrilla extends Model
     protected $table = 'archivo_parrilla';
     public $timestamps = false;
     protected $fillable = ['titulo', 'ruta', 'duracion_ms', 'id_programa', 'qc'];
-    protected $casts = ['qc' => 'array'];
+    protected $casts = ['qc' => 'array', 'created_at' => 'immutable_datetime'];
 
     public function programa()
     {

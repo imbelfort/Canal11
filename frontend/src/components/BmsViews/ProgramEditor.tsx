@@ -58,8 +58,6 @@ export function ProgramEditor({ initialCategory = '', onSave, onClose }: {
     setError('');
     try {
       const { programa } = await bmsApi.createPrograma({
-        codigo: String(fields.get('code')).trim() || null,
-        estado: fields.get('state') as CatalogProgram['estado'],
         titulo: String(fields.get('title')).trim(),
         id_categoria: Number(categoryId),
         clasificacion_edad: fields.get('rating') as keyof typeof programRatings,
@@ -83,8 +81,6 @@ export function ProgramEditor({ initialCategory = '', onSave, onClose }: {
         <fieldset className="registration-fields" disabled={saving || loading}>
           <legend>Ficha del programa</legend>
           <label className="bms-form-group registration-full">Título<input name="title" placeholder="Ej. Noticiero central" maxLength={150} required autoFocus /></label>
-          <label className="bms-form-group">Código (opcional)<input name="code" maxLength={30} placeholder="Automático si se deja vacío" /></label>
-          <label className="bms-form-group">Estado<select name="state" defaultValue="ACTIVO"><option value="ACTIVO">Activo</option><option value="INACTIVO">Inactivo</option><option value="ARCHIVADO">Archivado</option></select></label>
           <div className="program-category-field registration-full">
             <label className="bms-form-group">Categoría
               <select value={categoryId} onChange={event => setCategoryId(event.target.value)} required={!addingCategory} disabled={addingCategory}>

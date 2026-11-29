@@ -33,10 +33,15 @@ export function ProgramMediaDialog({ program, onClose }: { program: { id: number
           </table></div>
         )}
       </div>
-      {preview && <WorkspaceDialog title={preview.titulo} onClose={() => setPreview(null)}>
+      {preview && <WorkspaceDialog wide="full" title={preview.titulo} description="Ficha técnica" onClose={() => setPreview(null)}>
         <div className="workspace-dialog-body qc-review">
-          <MediaDetails file={preview} />
-          {/^(?:https?:\/\/|\/(?!\/))/i.test(preview.ruta ?? '') && <video className="workspace-video" src={preview.ruta} controls playsInline preload="none" />}
+          {/^(?:https?:\/\/|\/(?!\/))/i.test(preview.ruta ?? '') ? <div className="qc-review-layout">
+            <section className="qc-file-monitor" aria-label="Vista previa">
+              <h3>Vista previa</h3>
+              <video className="workspace-video" src={preview.ruta} controls playsInline preload="metadata" aria-label={`Vista previa de ${preview.titulo}`} />
+            </section>
+            <MediaDetails file={preview} />
+          </div> : <MediaDetails file={preview} />}
         </div>
       </WorkspaceDialog>}
     </WorkspaceDialog>

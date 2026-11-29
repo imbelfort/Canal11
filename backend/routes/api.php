@@ -80,6 +80,7 @@ Route::prefix('v1')->group(function () {
     Route::post('/categorias', [PlayoutBmsController::class, 'createCategoria'])->middleware('auth:sanctum');
     Route::get('/programas', [PlayoutBmsController::class, 'getProgramas']);
     Route::post('/programas', [PlayoutBmsController::class, 'createPrograma'])->middleware('auth:sanctum');
+    Route::patch('/programas/{programa}/estado', [PlayoutBmsController::class, 'updateProgramaEstado'])->middleware('auth:sanctum');
 
     // CU3: Parrilla de Programación
     Route::get('/parrillas', [PlayoutBmsController::class, 'getParrillas']);
@@ -103,8 +104,10 @@ Route::prefix('v1')->group(function () {
     // CU6: Pautas, Spots y Clientes
     Route::get('/clientes', [PlayoutBmsController::class, 'getClientes']);
     Route::post('/clientes', [PlayoutBmsController::class, 'createCliente']);
+    Route::patch('/clientes/{cliente}/estado', [PlayoutBmsController::class, 'updateClienteEstado'])->middleware('auth:sanctum');
     Route::get('/spots', [PlayoutBmsController::class, 'getSpots']);
     Route::post('/spots', [PlayoutBmsController::class, 'createSpot'])->middleware('auth:sanctum');
+    Route::patch('/spots/{spot}/estado', [PlayoutBmsController::class, 'updateSpotEstado'])->middleware('auth:sanctum');
     Route::put('/spots/{spot}/archivo', [PlayoutBmsController::class, 'linkSpotFile'])->middleware('auth:sanctum');
     Route::get('/pautas', [PlayoutBmsController::class, 'getPautas']);
     Route::post('/pautas', [PlayoutBmsController::class, 'createPauta'])->middleware('auth:sanctum');

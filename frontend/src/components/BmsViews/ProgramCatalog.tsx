@@ -1,10 +1,14 @@
 import { ProgramMediaDialog } from './ProgramMediaDialog';
 import { useEffect, useState } from 'react';
-import { Plus, Search } from 'lucide-react';
+import { Archive, CirclePause, CirclePlay, FolderOpen, Plus, Search } from 'lucide-react';
 import { bmsApi, programOrigins, programRatings, type CatalogProgram, type ProgramCategory } from '../../services/bmsApi';
 import { ProgramEditor } from './ProgramEditor';
+import { useToast } from '../../context/ToastContext';
+
+const statusLabels = { ACTIVO: 'Activo', INACTIVO: 'Inactivo', ARCHIVADO: 'Archivado' } as const;
 
 export function ProgramCatalog() {
+  const notify = useToast();
   const [mediaProgram, setMediaProgram] = useState<CatalogProgram | null>(null);
   const [programs, setPrograms] = useState<CatalogProgram[]>([]);
   const [categories, setCategories] = useState<ProgramCategory[]>([]);
@@ -12,6 +16,8 @@ export function ProgramCatalog() {
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [updating, setUpdating] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [notice, setNotice] = useState('');
@@ -38,11 +44,30 @@ export function ProgramCatalog() {
     setEditing(false);
     setQuery('');
     setFilter('');
-    setNotice(program.estado === 'ACTIVO' ? `«${program.titulo}» ya está disponible en Parrilla.` : `«${program.titulo}» se guardó como ${program.estado.toLowerCase()}.`);
+    setStatusFilter('');
+    setNotice(`«${program.titulo}» ya está disponible en Parrilla.`);
+  };
+
+  const changeStatus = async (program: CatalogProgram, next: CatalogProgram['estado']) => {
+    if (updating !== null) return;
+    const action = next === 'ARCHIVADO' ? 'Archivar' : next === 'INACTIVO' ? 'Inactivar' : 'Reactivar';
+    if (!window.confirm(`¿${action} «${program.titulo}»?`)) return;
+    setUpdating(program.id);
+    setNotice('');
+    try {
+      const { programa } = await bmsApi.updateProgramStatus(program.id, next);
+      setPrograms(previous => previous.map(item => item.id === programa.id ? programa : item));
+      notify(`«${programa.titulo}» quedó ${statusLabels[programa.estado].toLowerCase()}.`);
+    } catch (err) {
+      notify((err as Error).message, 'error');
+    } finally {
+      setUpdating(null);
+    }
   };
 
   const search = query.trim().toLocaleLowerCase();
   const visible = programs.filter(program => (!filter || String(program.id_categoria) === filter)
+    && (!statusFilter || program.estado === statusFilter)
     && (!search || `${program.titulo} ${program.codigo}`.toLocaleLowerCase().includes(search)));
 
   return (
@@ -69,11 +94,17 @@ export function ProgramCatalog() {
             {categories.map(category => <option key={category.id} value={category.id}>{category.nombre}</option>)}
           </select>
         </label>
+        <label className="bms-form-group">Estado
+          <select value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
+            <option value="">Todos los estados</option>
+            {Object.entries(statusLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
       </div>
       {loading ? <p role="status">Cargando programas…</p> : !loadError && (
         visible.length ? <div className="bms-table-container">
           <table className="bms-table">
-            <thead><tr><th>Programa</th><th>Categoría</th><th>Clasificación</th><th>Origen</th><th>Duración habitual</th><th>Estado</th><th>Materiales</th></tr></thead>
+            <thead><tr><th>Programa</th><th>Categoría</th><th>Clasificación</th><th>Origen</th><th>Duración habitual</th><th>Estado</th><th>Acciones</th></tr></thead>
             <tbody>{visible.map(program => (
               <tr key={program.id}>
                 <td><strong>{program.titulo}</strong><small>{program.codigo}{program.descripcion ? ` · ${program.descripcion}` : ''}</small></td>
@@ -81,8 +112,26 @@ export function ProgramCatalog() {
                 <td>{programRatings[program.clasificacion_edad]}</td>
                 <td>{programOrigins[program.origen]}</td>
                 <td>{program.duracion_estandar_minutos} min</td>
-                <td>{program.estado}</td>
-                <td><button type="button" className="bms-btn-secondary" aria-label={`Ver archivos de ${program.titulo}`} onClick={() => setMediaProgram(program)}>Ver archivos</button></td>
+                <td>{statusLabels[program.estado]}</td>
+                <td><div className="operations-actions">
+                  <button type="button" title="Ver archivos" aria-label={`Ver archivos de ${program.titulo}`} onClick={() => setMediaProgram(program)}>
+                    <FolderOpen size={15} aria-hidden="true" />
+                  </button>
+                  {program.estado === 'ACTIVO' ? (
+                    <button type="button" title="Inactivar" aria-label={`Inactivar ${program.titulo}`} disabled={updating !== null} onClick={() => void changeStatus(program, 'INACTIVO')}>
+                      <CirclePause size={15} aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <button type="button" title="Reactivar" aria-label={`Reactivar ${program.titulo}`} disabled={updating !== null} onClick={() => void changeStatus(program, 'ACTIVO')}>
+                      <CirclePlay size={15} aria-hidden="true" />
+                    </button>
+                  )}
+                  {program.estado !== 'ARCHIVADO' && (
+                    <button type="button" title="Archivar" aria-label={`Archivar ${program.titulo}`} disabled={updating !== null} onClick={() => void changeStatus(program, 'ARCHIVADO')}>
+                      <Archive size={15} aria-hidden="true" />
+                    </button>
+                  )}
+                </div></td>
               </tr>
             ))}</tbody>
           </table>

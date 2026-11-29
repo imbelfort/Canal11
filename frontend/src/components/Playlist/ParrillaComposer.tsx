@@ -18,7 +18,7 @@ interface Spot {
   id: number;
   titulo_spot: string;
   estado: string;
-  cliente?: { razon_social: string };
+  cliente?: { razon_social: string; estado: string };
   archivo?: { ruta: string; duracion_ms: number; qc?: MediaQuality };
 }
 
@@ -165,7 +165,7 @@ export function ParrillaComposer({ published, onSave, onClose }: { published: bo
 
   const busy = saving || loadingProgram;
   const program = programs.find(item => item.id === programId);
-  const filteredSpots = spots.filter(spot => spot.estado === 'ACTIVO' &&
+  const filteredSpots = spots.filter(spot => spot.estado === 'ACTIVO' && spot.cliente?.estado === 'ACTIVO' &&
     `${spot.titulo_spot} ${spot.cliente?.razon_social ?? ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const visibleFiles = library === 'program'
     ? programFiles.filter(file => file.titulo.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
@@ -329,10 +329,8 @@ export function ParrillaComposer({ published, onSave, onClose }: { published: bo
       </form>
       {editingProgram && <ProgramEditor onClose={() => setEditingProgram(false)} onSave={item => {
         setEditingProgram(false);
-        if (item.estado === 'ACTIVO') {
-          setPrograms(previous => [item, ...previous.filter(program => program.id !== item.id)]);
-          void chooseProgram(item.id);
-        }
+        setPrograms(previous => [item, ...previous.filter(program => program.id !== item.id)]);
+        void chooseProgram(item.id);
       }} />}
       {preview && <WorkspaceDialog title={preview.titulo} onClose={() => setPreview(null)}>
         <div className="workspace-dialog-body">

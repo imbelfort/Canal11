@@ -37,7 +37,7 @@ const programming = (section: ProgrammingSection): SearchTarget => ({ screen: 'b
 
 export const searchOptions: SearchOption[] = [
   { label: 'Parrilla', group: 'Pantallas', keywords: 'continuidad playout programación hoy', target: { screen: 'parrilla' } },
-  { label: 'As a Run', group: 'Pantallas', keywords: 'emisiones bitácora reporte cu7 csv gráficos', target: { screen: 'audit' } },
+  { label: 'Bitácora', group: 'Pantallas', keywords: 'as a run emisiones reporte cu7 csv gráficos', target: { screen: 'audit' } },
   { label: 'Apariencia', group: 'Preferencias', keywords: 'cambiar tema perfil tamaño letra fuente contraste configuración', target: { screen: 'preferences' } },
   { label: 'Tema claro', group: 'Preferencias', keywords: 'cambiar modo pantalla luz', target: { screen: 'theme', mode: 'light' } },
   { label: 'Tema oscuro', group: 'Preferencias', keywords: 'cambiar modo pantalla noche', target: { screen: 'theme', mode: 'dark' } },

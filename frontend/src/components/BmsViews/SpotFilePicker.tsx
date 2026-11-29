@@ -19,7 +19,7 @@ export function SpotFilePicker({ onSelect, onClose }: {
     const timer = window.setTimeout(() => {
       searchCatalogVideos(query, controller.signal).then(result => {
         if (controller.signal.aborted) return;
-        setFiles(result.filter(file => file.id.startsWith('archivo:') && file.qc?.status === 'APROBADO_TECNICO'));
+        setFiles(result.filter(file => file.id.startsWith('archivo:') && file.qc?.status === 'APROBADO_TECNICO' && file.duracion_ms > 0));
         setError('');
       }).catch(err => {
         if (!controller.signal.aborted) setError(err.message);

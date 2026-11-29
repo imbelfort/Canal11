@@ -40,7 +40,10 @@ export const mediaHeaders = () => ({
   Authorization: 'Bearer ' + (localStorage.getItem('playout_token') || ''),
 });
 
-export type UploadProgress = { phase: 'upload'; percent: number | null } | { phase: 'qc' };
+export type UploadProgress =
+  | { phase: 'upload'; percent: number | null; bytesSent: number; totalBytes: number | null; updatedAt: number }
+  | { phase: 'qc'; updatedAt: number };
+export const catalogVideoSizeLimit = 500 * 1024 * 1024;
 
 export function uploadProgressLabel(progress: UploadProgress, name: string) {
   if (progress.phase === 'qc') return `Archivo transferido. Analizando ${name}…`;
@@ -53,7 +56,7 @@ export async function uploadCatalogVideo(
   onProgress?: (progress: UploadProgress) => void,
 ): Promise<CatalogFile> {
   if (!file.size) throw new Error('El archivo está vacío.');
-  if (file.size > 500 * 1024 * 1024) throw new Error('El archivo supera el límite de 500 MB.');
+  if (file.size > catalogVideoSizeLimit) throw new Error('El archivo supera el límite de 500 MB.');
 
   const form = new FormData();
   form.append('video', file);
@@ -71,18 +74,29 @@ export async function uploadCatalogVideo(
     xhr.open('POST', '/api/parrilla/archivos');
     xhr.timeout = 15 * 60_000;
     Object.entries(mediaHeaders()).forEach(([name, value]) => xhr.setRequestHeader(name, value));
+    const finishTransfer = () => {
+      if (transferred) return;
+      transferred = true;
+      onProgress?.({ phase: 'qc', updatedAt: Date.now() });
+      resetWait(120_000);
+    };
     xhr.upload.onprogress = event => {
+      if (transferred) return;
+      const total = event.lengthComputable && event.total > 0 ? event.total : null;
+      if (total !== null && event.loaded >= total) {
+        finishTransfer();
+        return;
+      }
       resetWait(60_000);
       onProgress?.({
         phase: 'upload',
-        percent: event.lengthComputable ? Math.floor(100 * event.loaded / event.total) : null,
+        percent: total === null ? null : Math.floor(100 * event.loaded / total),
+        bytesSent: event.loaded,
+        totalBytes: total,
+        updatedAt: Date.now(),
       });
     };
-    xhr.upload.onload = () => {
-      transferred = true;
-      onProgress?.({ phase: 'qc' });
-      resetWait(120_000);
-    };
+    xhr.upload.onload = finishTransfer;
     xhr.onloadend = () => window.clearTimeout(waitTimer);
     xhr.onerror = () => reject(new Error('Se interrumpió la conexión durante la subida. Revisa el catálogo antes de volver a enviarla.'));
     xhr.ontimeout = xhr.onabort = () => reject(new Error(transferred
@@ -100,7 +114,7 @@ export async function uploadCatalogVideo(
         : Object.values(result?.errors ?? {})[0]?.[0] || result?.message || `No se pudo guardar el video (HTTP ${xhr.status}).`;
       reject(new Error(message));
     };
-    onProgress?.({ phase: 'upload', percent: 0 });
+    onProgress?.({ phase: 'upload', percent: null, bytesSent: 0, totalBytes: null, updatedAt: Date.now() });
     resetWait(60_000);
     xhr.send(form);
   });

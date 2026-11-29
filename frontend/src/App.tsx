@@ -65,17 +65,17 @@ export function App() {
   return (
     <div className="operations-shell">
       <header className="operations-header">
-        <div className="operations-brand"><strong>Canal 11</strong>{user && <small>{user.nombre} · {user.rol_principal}</small>}</div>
-        {user && <nav aria-label="Pantallas principales">
-          <button aria-pressed={screen === 'parrilla'} onClick={() => setScreen('parrilla')}><ListVideo size={16} /> Parrilla</button>
-          {currentDestination && <button aria-pressed={screen === 'bms'} onClick={() => setScreen('bms')}><Layers size={16} /> Gestión BMS</button>}
-          <button aria-pressed={screen === 'audit'} onClick={() => setScreen('audit')}><FileSpreadsheet size={16} /> As a Run</button>
+        <div className="operations-brand"><strong>Canal 11</strong>{user && <small title={`${user.nombre} · ${user.rol_principal}`}>{user.nombre}</small>}</div>
+        {user && <nav className="operations-main-nav" aria-label="Pantallas principales">
+          <button type="button" aria-pressed={screen === 'parrilla'} onClick={() => setScreen('parrilla')}><ListVideo size={15} aria-hidden="true" /> Parrilla</button>
+          {currentDestination && <button type="button" aria-pressed={screen === 'bms'} onClick={() => setScreen('bms')}><Layers size={15} aria-hidden="true" /> Gestión BMS</button>}
+          <button type="button" aria-pressed={screen === 'audit'} onClick={() => setScreen('audit')}><FileSpreadsheet size={15} aria-hidden="true" /> Bitácora</button>
         </nav>}
         {user && <GlobalSearch areas={areas} onSelect={go} />}
-        <div className="operations-actions">
+        <div className="operations-header-tools">
           <BoliviaClock />
-          <button onClick={() => setPreferences(true)}><Sliders size={16} /> Apariencia</button>
-          {user && <button onClick={() => { setScreen('parrilla'); setDestination(null); logout(); notify('Sesión cerrada.', 'info'); }}><LogOut size={16} /> Salir</button>}
+          <button type="button" title="Apariencia" aria-label="Apariencia" onClick={() => setPreferences(true)}><Sliders size={17} aria-hidden="true" /></button>
+          {user && <button type="button" title="Cerrar sesión" aria-label="Cerrar sesión" onClick={() => { setScreen('parrilla'); setDestination(null); logout(); notify('Sesión cerrada.', 'info'); }}><LogOut size={17} aria-hidden="true" /></button>}
         </div>
       </header>
       <main className="operations-main">

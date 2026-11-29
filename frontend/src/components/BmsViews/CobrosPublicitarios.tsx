@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { bmsApi } from '../../services/bmsApi';
 import { WorkspaceDialog } from '../Common/WorkspaceDialog';
 import { DemoQr } from '../Common/DemoQr';
+import { Plus } from 'lucide-react';
 
 interface BillingContact {
   razon_social: string;
@@ -16,6 +17,7 @@ interface Cobro {
   monto: number;
   moneda: string;
   concepto: string;
+  fecha_transaccion?: string;
   metodo_pago: string;
   estado: string;
   qr_imagen?: string | null;
@@ -93,6 +95,7 @@ export function CobrosPublicitarios() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [delivery, setDelivery] = useState<Cobro | null>(null);
+  const [creationOpen, setCreationOpen] = useState(false);
   const retry = useRef<{ fingerprint: string; id: string } | null>(null);
   const selected = spots.find(spot => String(spot.id) === spotId);
 
@@ -118,6 +121,7 @@ export function CobrosPublicitarios() {
     setError('');
     setBusy(true);
     try {
+      let created: Cobro;
       if (method === 'STRIPE') {
         const fingerprint = JSON.stringify([selected.id, concept]);
         if (retry.current?.fingerprint !== fingerprint) {
@@ -125,15 +129,18 @@ export function CobrosPublicitarios() {
         }
         const { pago } = await bmsApi.generarStripeCheckout({ id_spot: selected.id, concepto: concept, request_id: retry.current.id });
         retry.current = null;
-        setDelivery({ ...pago, cliente: selected.cliente });
+        created = pago;
       } else {
         const amount = Number(fields.get('amount'));
         const qr = await bmsApi.generarPagoQr({ id_cliente: selected.id_cliente, id_spot: selected.id, monto: amount, concepto: concept });
-        setDelivery({ ...qr.pago, cliente: selected.cliente });
+        created = qr.pago;
         notify(qr.pago.metodo_pago === 'QR_SIMULADO' ? 'QR simulado generado.' : 'QR de cobro generado.');
       }
       if (method === 'STRIPE') notify('Enlace de pago generado.');
-      setPayments(await bmsApi.getPagos());
+      const payment = { ...created, cliente: selected.cliente, spot: { titulo_spot: selected.titulo_spot } };
+      setPayments(previous => [payment, ...previous.filter(item => item.id !== payment.id)]);
+      setCreationOpen(false);
+      setDelivery(payment);
     } catch (err) {
       setError((err as Error).message);
       notify((err as Error).message, 'error');
@@ -163,13 +170,11 @@ export function CobrosPublicitarios() {
 
   return (
     <div>
-      <section className="bms-card">
-        <h3 className="bms-card-title">Generar cobro publicitario</h3>
-        <p className="bms-text-muted">Selecciona el spot, registra el concepto acordado y entrega al cliente el QR o el enlace de pago.</p>
-        {!delivery && error && <p role="alert" className="operations-error">{error}</p>}
-        <form onSubmit={submit}>
-          <fieldset className="program-editor-fields" disabled={busy}>
-            <label className="bms-form-group">Spot y cliente
+      {creationOpen && <WorkspaceDialog title="Nuevo cobro publicitario" busy={busy} onClose={() => setCreationOpen(false)}>
+        <form className="workspace-dialog-body registration-form" onSubmit={submit}>
+          <fieldset className="registration-fields" disabled={busy}>
+            <legend>Datos del cobro</legend>
+            <label className="bms-form-group registration-full">Spot y cliente
               <select required value={spotId} onChange={event => setSpotId(event.target.value)}>
                 <option value="">Selecciona un spot</option>
                 {spots.map(spot => <option key={spot.id} value={spot.id}>{spot.titulo_spot} · {spot.cliente?.razon_social}</option>)}
@@ -181,23 +186,36 @@ export function CobrosPublicitarios() {
                 <option value="STRIPE">Enlace de cobro Stripe</option>
               </select>
             </label>
-            <label className="bms-form-group">Concepto acordado<input name="concept" required maxLength={255} placeholder="Ej. Paquete de 30 pases" /></label>
+            <label className="bms-form-group registration-full">Concepto acordado<input name="concept" required maxLength={255} placeholder="Ej. Paquete de 30 pases" /></label>
             {method === 'QR' ? <label className="bms-form-group">Monto acordado (BOB)<input name="amount" type="number" min="0.10" step="0.01" max="99999999.99" required /></label>
-              : <p className="bms-text-muted">Stripe cobra el precio único configurado en su catálogo. El importe aparece junto al enlace generado.</p>}
+              : <p className="bms-text-muted registration-full">Stripe cobra el precio único configurado en su catálogo. El importe aparece junto al enlace generado.</p>}
           </fieldset>
-          <button type="submit" className="bms-btn-primary" disabled={busy || !selected}>{busy ? 'Procesando…' : method === 'QR' ? 'Generar QR' : 'Generar enlace Stripe'}</button>
+          {!spots.length && <p className="bms-text-muted">Se necesita un spot y un cliente activos para generar el cobro.</p>}
+          {error && <p role="alert" className="operations-error">{error}</p>}
+          <div className="registration-actions">
+            <button type="button" className="bms-btn-secondary" disabled={busy} onClick={() => setCreationOpen(false)}>Cancelar</button>
+            <button type="submit" className="bms-btn-primary" disabled={busy || !selected}>{busy ? 'Procesando…' : method === 'QR' ? 'Generar QR' : 'Generar enlace Stripe'}</button>
+          </div>
         </form>
-      </section>
+      </WorkspaceDialog>}
       <section className="bms-card">
-        <h3 className="bms-card-title">Historial de cobros</h3>
+        <header className="program-catalog-header">
+          <h2>Historial de cobros</h2>
+          <button type="button" className="bms-btn-primary" aria-haspopup="dialog" disabled={busy} onClick={() => {
+            setSpotId(''); setMethod('QR'); setError(''); retry.current = null; setCreationOpen(true);
+          }}><Plus size={15} /> Nuevo cobro</button>
+        </header>
+        {!creationOpen && !delivery && error && <p role="alert" className="operations-error">{error}</p>}
+        {!payments.length && <p className="bms-text-muted">No hay cobros registrados.</p>}
         <div className="bms-table-container"><table className="bms-table">
-          <thead><tr><th>Cliente y spot</th><th>Concepto</th><th>Método</th><th>Importe</th><th>Estado</th><th>Acciones</th></tr></thead>
+          <thead><tr><th>Cliente y spot</th><th>Concepto</th><th>Método</th><th>Importe</th><th>Estado</th><th>Referencia</th><th>Acciones</th></tr></thead>
           <tbody>{payments.map(payment => <tr key={payment.id}>
             <td><strong>{payment.cliente?.razon_social}</strong><small>{payment.spot?.titulo_spot}</small></td>
             <td>{payment.concepto}</td>
             <td>{methodName(payment.metodo_pago)}</td>
             <td>{formatAmount(payment.monto, payment.moneda)}</td>
             <td>{payment.estado}</td>
+            <td className="mam-note"><span title={payment.transaccion_id}>{payment.transaccion_id}</span>{payment.fecha_transaccion && <small>{payment.fecha_transaccion}</small>}</td>
             <td>{payment.estado === 'PENDIENTE' && <div className="operations-actions">
               {(payment.qr_imagen || payment.qr_cadena || payment.datos_adicionales?.checkout_url) && <button type="button" disabled={busy} onClick={() => { setError(''); setDelivery(payment); }}>Ver cobro</button>}
               <button type="button" disabled={busy} onClick={() => void verify(payment)}>{actionLabel(payment.metodo_pago)}</button>

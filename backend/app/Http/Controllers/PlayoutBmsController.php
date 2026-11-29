@@ -285,26 +285,57 @@ class PlayoutBmsController extends Controller
             'titulo' => 'required|string|max:150',
             'id_categoria' => 'required|integer|exists:categoria_programa,id,estado,ACTIVO',
             'duracion_estandar_minutos' => 'required|integer|between:1,1440',
-            'codigo' => 'nullable|string|max:30|unique:programa,codigo',
             'descripcion' => 'nullable|string',
             'clasificacion_edad' => 'required|in:ATP,TEEN_14,ADULTO_18',
             'origen' => 'required|in:NACIONAL,INTERNACIONAL,COPRODUCCION',
-            'estado' => 'nullable|in:ACTIVO,INACTIVO,ARCHIVADO',
         ]);
 
+        $categoria = CategoriaPrograma::findOrFail($validated['id_categoria']);
+        $letters = preg_replace('/[^a-z0-9]/i', '', Str::ascii($categoria->nombre));
+        $prefix = strtoupper(substr($letters, 0, 3)) ?: 'CAT';
         $programa = Programa::create([
-            'codigo' => $validated['codigo'] ?? 'PRG-' . Str::ulid(),
+            'codigo' => $prefix . '-' . Str::ulid(),
             'titulo' => $validated['titulo'],
             'descripcion' => $validated['descripcion'] ?? null,
             'id_categoria' => $validated['id_categoria'],
             'clasificacion_edad' => $validated['clasificacion_edad'],
             'duracion_estandar_minutos' => $validated['duracion_estandar_minutos'],
             'origen' => $validated['origen'],
-            'estado' => $validated['estado'] ?? 'ACTIVO',
+            'estado' => 'ACTIVO',
             'fecha_registro' => Carbon::now()
         ]);
 
         return response()->json(['success' => true, 'programa' => $programa->load('categoria')]);
+    }
+
+    public function updateProgramaEstado(Request $request, Programa $programa)
+    {
+        $current = $this->updateCatalogStatus($request, $programa, 'ACTIVO,INACTIVO,ARCHIVADO');
+
+        return response()->json(['success' => true, 'programa' => $current->load('categoria')]);
+    }
+
+    private function updateCatalogStatus(Request $request, \Illuminate\Database\Eloquent\Model $record, string $states): \Illuminate\Database\Eloquent\Model
+    {
+        $operator = $request->user();
+        abort_unless($operator->canScheduleParrilla(), 403);
+        $data = $request->validate(['estado' => 'required|in:' . $states]);
+
+        return DB::transaction(function () use ($data, $operator, $record) {
+            $current = $record->newQuery()->lockForUpdate()->findOrFail($record->getKey());
+            if ($current->estado !== $data['estado']) {
+                $old = $current->estado;
+                $current->update(['estado' => $data['estado']]);
+                AuditoriaSistema::create([
+                    'id_usuario' => $operator->getKey(),
+                    'tabla_afectada' => $current->getTable(),
+                    'accion' => 'UPDATE_ESTADO',
+                    'detalle' => "{$current->getTable()} #{$current->id}: {$old} → {$current->estado}",
+                ]);
+            }
+
+            return $current;
+        });
     }
 
     // ==========================================
@@ -394,7 +425,7 @@ class PlayoutBmsController extends Controller
         abort_unless($request->user()->canScheduleParrilla(), 403);
         $validated = $request->validate([
             'id_parrilla' => 'required|integer|exists:parrilla,id',
-            'id_programa' => 'required|integer|exists:programa,id',
+            'id_programa' => 'required|integer|exists:programa,id,estado,ACTIVO',
             'hora_inicio' => 'required|date_format:H:i,H:i:s',
             'hora_fin' => 'required|date_format:H:i,H:i:s',
             'tipo_emision' => 'nullable|in:VIVO,GRABADO,REPETICION,CADENA_OFICIAL',
@@ -562,6 +593,20 @@ class PlayoutBmsController extends Controller
         return response()->json(SpotPublicitario::with(['cliente', 'archivo'])->orderBy('id', 'asc')->get());
     }
 
+    public function updateClienteEstado(Request $request, ClientePublicitario $cliente)
+    {
+        $current = $this->updateCatalogStatus($request, $cliente, 'ACTIVO,INACTIVO');
+
+        return response()->json(['success' => true, 'cliente' => $current->load('spots')]);
+    }
+
+    public function updateSpotEstado(Request $request, SpotPublicitario $spot)
+    {
+        $current = $this->updateCatalogStatus($request, $spot, 'ACTIVO,SUSPENDIDO,VENCIDO');
+
+        return response()->json(['success' => true, 'spot' => $current->load(['cliente', 'archivo'])]);
+    }
+
     public function createSpot(Request $request)
     {
         abort_unless($request->user()->canScheduleParrilla(), 403);
@@ -573,10 +618,12 @@ class PlayoutBmsController extends Controller
             'codigo_spot' => 'nullable|string|max:50|unique:spot_publicitario,codigo_spot',
             'fecha_vigencia_inicio' => 'nullable|date_format:Y-m-d',
             'fecha_vigencia_fin' => 'nullable|date_format:Y-m-d',
+            'estado' => 'nullable|in:ACTIVO,SUSPENDIDO,VENCIDO',
         ]);
 
         $file = isset($validated['id_archivo_parrilla']) ? ArchivoParrilla::findOrFail($validated['id_archivo_parrilla']) : null;
-        abort_if($file && ($file->qc['status'] ?? null) !== 'APROBADO_TECNICO', 422, 'Selecciona un video aprobado por QC.');
+        abort_if($file && (($file->qc['status'] ?? null) !== 'APROBADO_TECNICO' || $file->duracion_ms <= 0), 422,
+            'Selecciona un video aprobado por QC y con duración válida.');
 
         $start = $validated['fecha_vigencia_inicio'] ?? Carbon::today(self::TIMEZONE)->toDateString();
         $end = $validated['fecha_vigencia_fin'] ?? Carbon::parse($start, self::TIMEZONE)->addMonthsNoOverflow(6)->toDateString();
@@ -590,7 +637,7 @@ class PlayoutBmsController extends Controller
             'duracion_segundos' => $file ? max(1, (int) round($file->duracion_ms / 1000)) : $validated['duracion_segundos'],
             'fecha_vigencia_inicio' => $start,
             'fecha_vigencia_fin' => $end,
-            'estado' => 'ACTIVO'
+            'estado' => $validated['estado'] ?? 'ACTIVO'
         ]);
 
         return response()->json(['success' => true, 'spot' => $spot->load(['cliente', 'archivo'])]);
@@ -601,7 +648,8 @@ class PlayoutBmsController extends Controller
         abort_unless($request->user()->canScheduleParrilla(), 403);
         $data = $request->validate(['id_archivo_parrilla' => 'required|integer|exists:archivo_parrilla,id']);
         $file = ArchivoParrilla::findOrFail($data['id_archivo_parrilla']);
-        abort_unless(($file->qc['status'] ?? null) === 'APROBADO_TECNICO', 422, 'Selecciona un video aprobado por QC.');
+        abort_unless(($file->qc['status'] ?? null) === 'APROBADO_TECNICO' && $file->duracion_ms > 0, 422,
+            'Selecciona un video aprobado por QC y con duración válida.');
         $spot->update([
             'id_archivo_parrilla' => $file->id,
             'duracion_segundos' => max(1, (int) round($file->duracion_ms / 1000)),
@@ -626,15 +674,16 @@ class PlayoutBmsController extends Controller
 
         $pauta = DB::transaction(function () use ($validated) {
             $this->lockScheduleWrites();
-            $item = ItemParrilla::with('parrilla')->lockForUpdate()->findOrFail($validated['id_item_parrilla']);
+            $item = ItemParrilla::with(['parrilla', 'programa'])->lockForUpdate()->findOrFail($validated['id_item_parrilla']);
             $todayId = $this->parrillaDeHoy()->value('id');
             abort_if($item->id_parrilla !== $todayId || !in_array($item->estado, ['PROGRAMADO', 'AJUSTADO'], true)
                 || $item->parrilla->estado === 'CERRADA'
                 || ($item->media_playout['event_type'] ?? 'VIDEO') === 'COMMERCIAL', 422,
                 'Selecciona un segmento pendiente de la Parrilla de hoy.');
-            $spot = SpotPublicitario::with('archivo')->findOrFail($validated['id_spot']);
+            abort_if($item->programa && $item->programa->estado !== 'ACTIVO', 422, 'El programa del segmento no está activo.');
+            $spot = SpotPublicitario::with(['archivo', 'cliente'])->findOrFail($validated['id_spot']);
             abort_unless($spot->vigenteEn($item->parrilla->fecha) && $spot->archivo, 422,
-                'El spot debe estar vigente en la fecha del bloque y tener un video vinculado.');
+                'El cliente y el spot deben estar activos. El spot debe estar vigente y tener un video vinculado.');
             abort_if(($spot->archivo->qc['status'] ?? null) !== 'APROBADO_TECNICO', 422, 'El video del spot necesita aprobar el control técnico.');
 
             $before = $validated['tanda_bloque'] === 'INICIO_PROGRAMA';
@@ -655,9 +704,20 @@ class PlayoutBmsController extends Controller
 
     public function cancelPauta(Request $request, PautaComercial $pauta)
     {
-        abort_unless($request->user()->canScheduleParrilla(), 403);
-        $changed = PautaComercial::whereKey($pauta->id)->where('estado', 'PAUTADO')->update(['estado' => 'CANCELADO']);
-        abort_if(!$changed && $pauta->fresh()?->estado !== 'CANCELADO', 409, 'El spot ya no esta pendiente.');
+        $operator = $request->user();
+        abort_unless($operator->canScheduleParrilla(), 403);
+        DB::transaction(function () use ($pauta, $operator) {
+            $changed = PautaComercial::whereKey($pauta->id)->where('estado', 'PAUTADO')->update(['estado' => 'CANCELADO']);
+            abort_if(!$changed && $pauta->fresh()?->estado !== 'CANCELADO', 409, 'La pauta ya no está pendiente.');
+            if ($changed) {
+                AuditoriaSistema::create([
+                    'id_usuario' => $operator->getKey(),
+                    'tabla_afectada' => 'pauta_comercial',
+                    'accion' => 'UPDATE_ESTADO',
+                    'detalle' => "Pauta #{$pauta->id}: PAUTADO → CANCELADO",
+                ]);
+            }
+        });
 
         return response()->json(['success' => true]);
     }
@@ -741,8 +801,8 @@ class PlayoutBmsController extends Controller
             'moneda' => 'nullable|in:BOB',
         ]);
         if (isset($validated['id_spot'])) {
-            abort_unless(SpotPublicitario::whereKey($validated['id_spot'])->where('id_cliente', $validated['id_cliente'])->exists(),
-                422, 'El spot no pertenece al cliente seleccionado.');
+            abort_unless(SpotPublicitario::whereKey($validated['id_spot'])->where('id_cliente', $validated['id_cliente'])
+                ->where('estado', 'ACTIVO')->exists(), 422, 'Selecciona un spot activo del cliente.');
         }
 
         $res = config('services.pagofacil.simulate_qr')
@@ -776,7 +836,7 @@ class PlayoutBmsController extends Controller
             'request_id' => 'required|uuid',
         ]);
         $spot = SpotPublicitario::with('cliente')->findOrFail($data['id_spot']);
-        abort_unless($spot->estado === 'ACTIVO' && $spot->cliente?->estado === 'ACTIVO', 422, 'Selecciona un spot y un cliente activos.');
+        abort_unless($spot->activoParaCobro(), 422, 'Selecciona un spot y un cliente activos.');
         $pago = $stripe->create($spot, $data['concepto'], $data['request_id']);
 
         return response()->json(['success' => true, 'pago' => $pago], 201);
@@ -890,13 +950,14 @@ class PlayoutBmsController extends Controller
         $parrilla = ($scheduleId === null ? $this->parrillaDeHoy() : Parrilla::whereKey($scheduleId))->with([
             'items.ultimaValidacion',
             'items.pautas.spot.archivo',
+            'items.pautas.spot.cliente',
             'items' => fn ($query) => $query->withCount(['pautas' => fn ($pautas) => $pautas->where('estado', 'PAUTADO')]),
             'items.programa.materiales' => fn ($query) => $query->where('estado', 'LISTO')->orderByDesc('id'),
         ])->first();
 
         $files = ArchivoParrilla::whereIn('ruta', $parrilla?->items->map(fn ($item) => $item->media_playout['file_path'] ?? null)->filter()->all() ?? [])
             ->get()->keyBy('ruta');
-        $spots = SpotPublicitario::whereIn('id', $parrilla?->items->map(fn ($item) => $item->media_playout['spot_id'] ?? null)->filter()->all() ?? [])
+        $spots = SpotPublicitario::with('cliente')->whereIn('id', $parrilla?->items->map(fn ($item) => $item->media_playout['spot_id'] ?? null)->filter()->all() ?? [])
             ->get()->keyBy('id');
         $items = $parrilla?->items->flatMap(function (ItemParrilla $item) use ($files, $parrilla, $spots) {
             $material = $item->programa?->materiales->first();
@@ -1142,15 +1203,35 @@ class PlayoutBmsController extends Controller
             'q' => 'nullable|string|max:150',
             'program_id' => 'nullable|integer',
             'qc_status' => 'nullable|in:PENDIENTE,OBSERVADO,APROBADO_TECNICO',
+            'month' => 'nullable|date_format:Y-m',
+            'page' => 'nullable|integer|min:1',
         ]);
         $files = ArchivoParrilla::with(['programa:id,titulo', 'spots:id,id_archivo_parrilla,titulo_spot'])
             ->when($data['program_id'] ?? null, fn ($query, $id) => $query->where('id_programa', $id))
             ->when($data['qc_status'] ?? null, fn ($query, $status) =>
                 $query->whereRaw("COALESCE(qc->>'status', 'PENDIENTE') = ?", [$status]))
-            ->when(trim($data['q'] ?? '') !== '', fn ($query) => $query->where('titulo', 'ILIKE', '%' . trim($data['q']) . '%'))
-            ->orderByDesc('id')->limit(100)->get();
+            ->when(trim($data['q'] ?? '') !== '', fn ($query) => $query->where('titulo', 'ILIKE', '%' . trim($data['q']) . '%'));
 
-        return response()->json($files);
+        if (!$request->boolean('mam')) {
+            return response()->json($files->orderByDesc('id')->limit(100)->get());
+        }
+
+        $months = ArchivoParrilla::query()
+            ->selectRaw("TO_CHAR(created_at AT TIME ZONE 'UTC' AT TIME ZONE 'America/La_Paz', 'YYYY-MM') AS month, COUNT(*) AS count")
+            ->groupBy('month')->orderByDesc('month')->get();
+        if ($month = $data['month'] ?? null) {
+            $start = Carbon::createFromFormat('!Y-m', $month, self::TIMEZONE);
+            $files->where('created_at', '>=', $start->copy()->utc())
+                ->where('created_at', '<', $start->copy()->addMonth()->utc());
+        }
+        $page = $files->orderByDesc('created_at')->orderByDesc('id')->paginate(30, ['*'], 'page', $data['page'] ?? 1);
+
+        return response()->json([
+            'files' => $page->items(),
+            'months' => $months,
+            'total' => $page->total(),
+            'pages' => $page->lastPage(),
+        ]);
     }
 
     public function updateMediaProgram(Request $request, ArchivoParrilla $archivo)
@@ -1351,7 +1432,7 @@ class PlayoutBmsController extends Controller
         $mam = MaterialVideo::where('estado', 'LISTO')
             ->whereIn('id', $entries->pluck('file_id')->filter(fn ($id) => str_starts_with($id, 'mam:'))->map(fn ($id) => substr($id, 4)))
             ->get()->keyBy('id');
-        $spots = SpotPublicitario::with('archivo')->where('estado', 'ACTIVO')
+        $spots = SpotPublicitario::with(['archivo', 'cliente'])->where('estado', 'ACTIVO')
             ->whereIn('id', $entries->pluck('file_id')->filter(fn ($id) => str_starts_with($id, 'spot:'))->map(fn ($id) => substr($id, 5)))
             ->get()->keyBy('id');
         $group = (string) Str::uuid();
@@ -1359,7 +1440,7 @@ class PlayoutBmsController extends Controller
         $items = $entries->values()->map(function (array $entry, int $index) use ($stored, $mam, $spots, $title, $group, $data, $program, $date) {
             [$source, $id] = explode(':', $entry['file_id']);
             $spot = $source === 'spot' ? $spots->get($id) : null;
-            abort_if($source === 'spot' && !$spot?->vigenteEn($date), 422, 'Un spot está fuera de vigencia para la Parrilla de hoy.');
+            abort_if($source === 'spot' && !$spot?->vigenteEn($date), 422, 'El spot o su cliente no está activo, o el spot está fuera de vigencia.');
             $file = match ($source) {
                 'archivo' => $stored->get($id),
                 'mam' => $mam->get($id),
@@ -1448,7 +1529,7 @@ class PlayoutBmsController extends Controller
             'items.*.scheduled_time' => 'nullable|required_if:items.*.start_mode,SCHEDULED|date_format:H:i,H:i:s',
             'items.*.group_id' => 'nullable|uuid',
             'items.*.program_title' => 'nullable|string|max:200',
-            'items.*.program_id' => 'nullable|integer|exists:programa,id',
+            'items.*.program_id' => 'nullable|integer|exists:programa,id,estado,ACTIVO',
             'items.*.spot_id' => 'nullable|integer|exists:spot_publicitario,id',
             'items.*.in_point_ms' => 'nullable|integer|min:0',
             'items.*.out_point_ms' => 'nullable|integer|min:0',
@@ -1470,6 +1551,10 @@ class PlayoutBmsController extends Controller
             }
 
             $now = Carbon::now(self::TIMEZONE)->startOfSecond();
+            $spotIds = collect($data['items'])->pluck('spot_id')->filter()->unique();
+            $spots = SpotPublicitario::with('cliente')->whereIn('id', $spotIds)->get()->keyBy('id');
+            abort_if($spotIds->contains(fn ($id) => !$spots->get($id)?->vigenteEn($parrilla->fecha)), 422,
+                'El spot o su cliente no está activo, o el spot está fuera de vigencia.');
             $last = $parrilla->items()->where('estado', '!=', 'CANCELADO')->max('hora_fin');
             $start = $last ? Carbon::parse($parrilla->fecha . ' ' . $last, self::TIMEZONE)->max($now) : $now->copy();
             $blockStartsAt = null;

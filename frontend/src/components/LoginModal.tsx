@@ -1,31 +1,72 @@
-﻿import { useState, type FormEvent } from 'react';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { AlertCircle, ArrowRight, CalendarDays, Check, Eye, EyeOff, Film, LockKeyhole, ShieldCheck, UserRound } from 'lucide-react';
 import { bmsApi } from '../services/bmsApi';
 import type { UserSession } from '../context/PreferencesContext';
 import { useToast } from '../context/ToastContext';
 import '../styles/login.css';
 
-const demoAccounts = import.meta.env.DEV ? [
-  { label: 'Administración', description: 'Usuarios y auditoría', username: 'admin', password: 'admin123', icon: ShieldCheck },
-  { label: 'Programación', description: 'Parrilla y pautas', username: 'programador', password: 'prog123', icon: CalendarDays },
-  { label: 'Contenidos', description: 'Archivos y calidad', username: 'contenidos', password: 'cont123', icon: Film },
-] : [];
+const quickAccounts = [
+  { label: 'Administración', description: 'Usuarios y auditoría', username: 'admin', icon: ShieldCheck },
+  { label: 'Programación', description: 'Parrilla y pautas', username: 'programador', icon: CalendarDays },
+  { label: 'Contenidos', description: 'Archivos y calidad', username: 'contenidos', icon: Film },
+] as const;
+
+type QuickAccount = (typeof quickAccounts)[number];
+type QuickPasswords = Partial<Record<QuickAccount['username'], string>>;
+const quickAccessKey = 'canal11_presentation_access';
+
+function initialQuickPasswords(): QuickPasswords {
+  try {
+    const saved = sessionStorage.getItem(quickAccessKey);
+    if (saved) return JSON.parse(saved) ?? {};
+  } catch {
+    // Manual login remains available when browser storage is blocked.
+  }
+  return import.meta.env.DEV ? { admin: 'admin123', programador: 'prog123', contenidos: 'cont123' } : {};
+}
 
 export function LoginModal({ onLoginSuccess }: { onLoginSuccess: (user: UserSession) => void }) {
   const notify = useToast();
   const [selectedRole, setSelectedRole] = useState('');
+  const [quickPasswords, setQuickPasswords] = useState(initialQuickPasswords);
+  const [accessMessage, setAccessMessage] = useState('');
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const fillAccount = (account: (typeof demoAccounts)[number]) => {
+  const fillAccount = (account: QuickAccount) => {
     setSelectedRole(account.username);
     setLogin(account.username);
-    setPassword(account.password);
+    setPassword(quickPasswords[account.username] ?? '');
     setShowPassword(false);
     setError('');
+  };
+
+  const loadQuickAccess = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      if (file.size > 8192) throw new Error();
+      const content = await file.text();
+      const credentials: QuickPasswords = {};
+      for (const account of quickAccounts) {
+        const entry = new RegExp(`^Usuario: ${account.username}\\r?\\nContrasena: (\\S+)\\r?$`, 'm').exec(content);
+        if (!entry) throw new Error();
+        credentials[account.username] = entry[1];
+      }
+      setQuickPasswords(credentials);
+      setAccessMessage('Accesos cargados. Elige un rol.');
+      try {
+        sessionStorage.setItem(quickAccessKey, JSON.stringify(credentials));
+      } catch {
+        setAccessMessage('Accesos cargados para este formulario. Elige un rol.');
+      }
+    } catch {
+      setAccessMessage('Selecciona el archivo de accesos de Canal11 con los tres usuarios.');
+    }
   };
 
   const editCredentials = () => {
@@ -63,7 +104,7 @@ export function LoginModal({ onLoginSuccess }: { onLoginSuccess: (user: UserSess
 
   return (
     <div className="operations-login">
-      <section className={`login-card${demoAccounts.length ? ' login-card-with-demo' : ''}`} aria-labelledby="login-title">
+      <section className="login-card login-card-with-demo" aria-labelledby="login-title">
         <header className="login-heading">
           <span className="login-mark"><LockKeyhole size={21} aria-hidden="true" /></span>
           <div>
@@ -72,11 +113,10 @@ export function LoginModal({ onLoginSuccess }: { onLoginSuccess: (user: UserSess
           </div>
         </header>
 
-        {demoAccounts.length > 0 && (
           <fieldset className="login-demo" disabled={loading}>
-            <legend>Cuentas de prueba</legend>
-            <p>Elige un rol para completar los campos.</p>
-            {demoAccounts.map(account => {
+            <legend>Acceso rápido</legend>
+            <p>{Object.keys(quickPasswords).length ? 'Elige un rol para completar los campos.' : 'Carga el archivo de accesos para rellenar también la contraseña.'}</p>
+            {quickAccounts.map(account => {
               const Icon = account.icon;
               const active = selectedRole === account.username;
               return (
@@ -88,8 +128,10 @@ export function LoginModal({ onLoginSuccess }: { onLoginSuccess: (user: UserSess
                 </button>
               );
             })}
+            <label htmlFor="login-access-file">Cargar archivo de accesos</label>
+            <input id="login-access-file" type="file" accept=".txt,text/plain" onChange={loadQuickAccess} />
+            {accessMessage && <p role="status">{accessMessage}</p>}
           </fieldset>
-        )}
 
         <form className="login-form" onSubmit={handleSubmit} aria-busy={loading}>
           <fieldset disabled={loading}>

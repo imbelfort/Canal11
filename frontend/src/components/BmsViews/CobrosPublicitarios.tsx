@@ -130,11 +130,16 @@ export function CobrosPublicitarios({ initialClientId }: { initialClientId?: num
     try {
       let created: Cobro;
       if (method === 'STRIPE') {
-        const fingerprint = JSON.stringify([selected.id, concept]);
+        const amount = String(fields.get('amount'));
+        const currency = fields.get('currency') === 'BOB' ? 'BOB' : 'USD';
+        const fingerprint = JSON.stringify([selected.id, concept, amount, currency]);
         if (retry.current?.fingerprint !== fingerprint) {
-          retry.current = { fingerprint, id: crypto.randomUUID() };
+          const bytes = crypto.getRandomValues(new Uint8Array(16));
+          retry.current = { fingerprint, id: Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('') };
         }
-        const { pago } = await bmsApi.generarStripeCheckout({ id_spot: selected.id, concepto: concept, request_id: retry.current.id });
+        const { pago } = await bmsApi.generarStripeCheckout({
+          id_spot: selected.id, concepto: concept, request_id: retry.current.id, monto: amount, moneda: currency,
+        });
         retry.current = null;
         created = pago;
       } else {
@@ -194,8 +199,12 @@ export function CobrosPublicitarios({ initialClientId }: { initialClientId?: num
               </select>
             </label>
             <label className="bms-form-group registration-full">Concepto acordado<input name="concept" required maxLength={255} placeholder="Ej. Paquete de 30 pases" /></label>
-            {method === 'QR' ? <label className="bms-form-group">Monto acordado (BOB)<input name="amount" type="number" min="0.10" step="0.01" max="99999999.99" required /></label>
-              : <p className="bms-text-muted registration-full">Stripe cobra el precio único configurado en su catálogo. El importe aparece junto al enlace generado.</p>}
+            {method === 'STRIPE' && <label className="bms-form-group">Moneda
+              <select name="currency"><option value="USD">USD</option><option value="BOB">BOB</option></select>
+            </label>}
+            <label className="bms-form-group">Monto acordado{method === 'QR' ? ' (BOB)' : ''}
+              <input name="amount" type="number" min={method === 'QR' ? '0.10' : '0.50'} step="0.01" max="99999999.99" required />
+            </label>
           </fieldset>
           {!availableSpots.length && <p className="bms-text-muted">Se necesita un spot y un cliente activos para generar el cobro.</p>}
           {error && <p role="alert" className="operations-error">{error}</p>}

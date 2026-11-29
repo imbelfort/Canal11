@@ -848,11 +848,19 @@ class PlayoutBmsController extends Controller
         $data = $request->validate([
             'id_spot' => 'required|integer|exists:spot_publicitario,id',
             'concepto' => 'required|string|max:255',
-            'request_id' => 'required|uuid',
+            'request_id' => 'required|alpha_dash:ascii|min:32|max:64',
+            'monto' => 'required|numeric|between:0.50,99999999.99|decimal:0,2',
+            'moneda' => 'required|in:USD,BOB',
         ]);
         $spot = SpotPublicitario::with('cliente')->findOrFail($data['id_spot']);
         abort_unless($spot->activoParaCobro(), 422, 'Selecciona un spot y un cliente activos.');
-        $pago = $stripe->create($spot, $data['concepto'], $data['request_id']);
+        $pago = $stripe->create(
+            $spot,
+            $data['concepto'],
+            $data['request_id'],
+            (int) round($data['monto'] * 100),
+            strtolower($data['moneda']),
+        );
 
         return response()->json(['success' => true, 'pago' => $pago], 201);
     }

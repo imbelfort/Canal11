@@ -247,7 +247,7 @@ export const bmsApi = {
       headers: adminHeaders(),
       body: JSON.stringify(data)
     }),
-  generarStripeCheckout: (data: { id_spot: number; concepto: string; request_id: string }) =>
+  generarStripeCheckout: (data: { id_spot: number; concepto: string; request_id: string; monto: string; moneda: 'USD' | 'BOB' }) =>
     requestJson<{ pago: any }>(`${BASE_URL}/pagos/stripe/checkout`, {
       method: 'POST',
       headers: adminHeaders(),

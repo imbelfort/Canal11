@@ -16,6 +16,7 @@ export interface MediaQuality {
   video?: { codec_name?: string; profile?: string; width?: number; height?: number; display_aspect_ratio?: string; pix_fmt?: string; field_order?: string; avg_frame_rate?: string; bit_rate?: string } | null;
   audio?: { codec_name?: string; channels?: number; channel_layout?: string; sample_rate?: string; bit_rate?: string } | null;
   operator_note?: { text: string; author: string; updated_at: string };
+  manual_approval?: { author: string; approved_at: string };
   rejection?: { text: string; author: string; updated_at: string };
 }
 

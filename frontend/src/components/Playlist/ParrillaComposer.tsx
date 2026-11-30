@@ -185,8 +185,8 @@ export function ParrillaComposer({ published, onSave, onClose }: { published: bo
     : !entries.length ? 'Agrega al menos un elemento al orden de salida.'
     : programId && cuts === entries.length ? 'Agrega al menos un segmento de programa.'
     : start === null ? 'Indica la hora de inicio.'
-    : scheduleMode === 'scheduled' && start < clock ? 'Elige una hora futura de hoy.'
-    : end !== null && end >= 86400 ? 'El bloque supera el día de programación.'
+    : end !== null && end >= 86400 ? `El bloque cruza la medianoche en Bolivia. Empieza a las ${clockLabel(start)} y termina ${end < 172800 ? 'mañana' : `${Math.floor(end / 86400)} días después`} a las ${clockLabel(end % 86400)}. Acórtalo o adelántalo para que termine antes de las 00:00.`
+    : scheduleMode === 'scheduled' && start < clock ? 'Elige una hora futura de hoy (hora de Bolivia).'
     : '';
 
   return (
@@ -317,10 +317,10 @@ export function ParrillaComposer({ published, onSave, onClose }: { published: bo
           <div>
             <dl className="block-program-facts">
               <div><dt>Inicio estimado</dt><dd>{start === null ? '—' : clockLabel(start)}</dd></div>
-              <div><dt>Fin estimado</dt><dd>{end === null || !entries.length ? '—' : clockLabel(end)}</dd></div>
+              <div><dt>Fin estimado</dt><dd>{end === null || !entries.length ? '—' : `${clockLabel(end % 86400)}${end >= 86400 ? ` (+${Math.floor(end / 86400)} d)` : ''}`}</dd></div>
               <div><dt>Duración del bloque</dt><dd>{clockLabel(total)}</dd></div>
             </dl>
-            {error ? <p role="alert" className="operations-error">{error}</p> : blocker ? <p className="block-editor-help">{blocker}</p> : <p role="status">{notice}</p>}
+            {error ? <p role="alert" className="operations-error">{error}</p> : blocker ? <p role="status" className={end !== null && end >= 86400 ? 'operations-error' : 'block-editor-help'}>{blocker}</p> : <p role="status">{notice}</p>}
           </div>
           <div className="operations-actions">
             <button type="submit" className="parrilla-primary" disabled={busy || Boolean(blocker)}>{saving ? 'Guardando…' : 'Guardar bloque'}</button>

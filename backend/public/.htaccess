@@ -5,6 +5,10 @@
 
     RewriteEngine On
 
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{REQUEST_URI} ^/inf513/grupo12sc/proyecto2/public/?$
+    RewriteRule ^ https://www.tecnoweb.org.bo/inf513/grupo12sc/proyecto2/public/ [R=302,L]
+
     RewriteRule ^$ index.php [L]
 
     # Handle Authorization Header

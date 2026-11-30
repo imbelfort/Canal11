@@ -6,6 +6,7 @@ import { useToast } from '../../context/ToastContext';
 
 interface ValidationResult {
   has_schedule?: boolean;
+  date?: string | null;
   pending: number;
   errors: string[];
   warnings: string[];
@@ -41,8 +42,10 @@ export function ParrillaValidationDialog({ onClose, onOpenAudit }: { onClose: ()
         {error && <p className="operations-error" role="alert">{error}</p>}
         {!result && !error && <p role="status">Revisando la Parrilla…</p>}
         {result && <>
+          {result.date && <p>Parrilla del {result.date.split('-').reverse().join('/')} · Hora de Bolivia</p>}
           <p role="status"><strong>{result.has_schedule === false ? 'Todavía no hay una parrilla para hoy.' : result.errors.length
-            ? 'Hay problemas que debes corregir.' : !result.pending ? 'No hay emisiones pendientes.' : 'Los bloques pendientes pasaron la revisión.'}</strong> {result.pending} elementos pendientes.</p>
+            ? 'Hay problemas que debes corregir.' : result.warnings.length ? 'La parrilla tiene avisos.'
+              : !result.pending ? 'No hay emisiones pendientes.' : 'Los bloques pendientes pasaron la revisión.'}</strong> {result.pending} elementos pendientes.</p>
           {result.errors.length > 0 && <>
             <h3>Errores que bloquean la aprobación y publicación</h3><ul>{result.errors.map((item, index) => <li key={index}>{item}</li>)}</ul>
           </>}

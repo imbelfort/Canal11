@@ -35,6 +35,7 @@ Route::post('/pagos/stripe/webhook', [PlayoutBmsController::class, 'handleStripe
 // Rutas de Playout Web, Auditoría e Incidentes
 Route::get('/parrilla/qc', [PlayoutBmsController::class, 'getQualityFiles'])->middleware('auth:sanctum');
 Route::post('/parrilla/qc/{archivo}', [PlayoutBmsController::class, 'analyzeQualityFile'])->middleware('auth:sanctum');
+Route::patch('/parrilla/qc/{archivo}/aprobar', [PlayoutBmsController::class, 'approveQualityFile'])->middleware('auth:sanctum');
 Route::patch('/parrilla/qc/{archivo}/observacion', [PlayoutBmsController::class, 'updateQualityNote'])->middleware('auth:sanctum');
 Route::get('/parrilla/archivos', [PlayoutBmsController::class, 'getParrillaFiles'])->middleware('auth:sanctum');
 Route::put('/parrilla/archivos/{archivo}/programa', [PlayoutBmsController::class, 'updateMediaProgram'])->middleware('auth:sanctum');

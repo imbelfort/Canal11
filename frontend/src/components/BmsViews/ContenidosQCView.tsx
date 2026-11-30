@@ -76,7 +76,9 @@ function QualityReport({ file }: { file: QualityFile }) {
       <dl>{group.rows.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value || '—'}</dd></div>)}</dl>
     </section>)}</div>
     <section className="qc-report-notes"><h4>Hallazgos y observaciones</h4>
-      {qc?.status === 'APROBADO_TECNICO' && !qc.issues?.length && <p>El control automático no reportó fallas.</p>}
+      {qc?.status === 'APROBADO_TECNICO' && (qc.manual_approval
+        ? <p>Aprobado manualmente por {qc.manual_approval.author}.</p>
+        : !qc.issues?.length && <p>El control automático no reportó fallas.</p>)}
       {!qc && <p>Ejecuta la verificación para obtener los datos técnicos.</p>}
       <QualityFindings qc={qc} />
       {!qc?.operator_note && <small>Sin observación de Contenidos.</small>}
@@ -166,6 +168,10 @@ export function ContenidosQCView() {
   const [noteTarget, setNoteTarget] = useState<{ id: number; title: string; qc?: MediaQuality | null; reject: boolean } | null>(null);
   const [noteText, setNoteText] = useState('');
   const [noteSaving, setNoteSaving] = useState(false);
+  const [approval, setApproval] = useState<QualityFile | null>(null);
+  const [approvalDuration, setApprovalDuration] = useState('');
+  const [approvalSaving, setApprovalSaving] = useState(false);
+  const [approvalError, setApprovalError] = useState('');
   const [noteError, setNoteError] = useState('');
   const [linkFile, setLinkFile] = useState<QualityFile | null>(null);
   const [linkProgram, setLinkProgram] = useState('');
@@ -260,6 +266,34 @@ export function ContenidosQCView() {
     setNoteTarget({ id, title, qc, reject });
     setNoteText(reject ? '' : qc?.operator_note?.text ?? '');
     setNoteError('');
+  };
+
+  const openApproval = (file: QualityFile) => {
+    setApproval(file);
+    setApprovalDuration(file.duracion_ms > 0 ? String(file.duracion_ms / 1000) : '');
+    setApprovalError('');
+  };
+
+  const approve = async () => {
+    if (!approval || approvalSaving) return;
+    setApprovalSaving(true);
+    setApprovalError('');
+    try {
+      const updated = await requestJson<QualityFile>(`${BASE_URL}/parrilla/qc/${approval.id}/aprobar`, {
+        method: 'PATCH',
+        headers: { ...mediaHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ duration_ms: Math.round(Number(approvalDuration) * 1000) }),
+      });
+      setFiles(previous => previous.map(file => file.id === updated.id ? updated : file));
+      setResults(previous => previous.map(file => file.id === updated.id ? { ...file, ...updated } : file));
+      setReview(previous => previous?.id === updated.id ? updated : previous);
+      setApproval(null);
+      notify('Video aprobado manualmente.');
+    } catch (err) {
+      setApprovalError((err as Error).message);
+    } finally {
+      setApprovalSaving(false);
+    }
   };
 
   const saveNote = async () => {
@@ -523,6 +557,8 @@ export function ContenidosQCView() {
                     <header className="mam-ingest-queue-heading"><h4>{result.titulo}</h4><small>MAM #{result.id} · {placement(result)}</small></header>
                     <QualityReport file={result} />
                     <div className="operations-actions">
+                      {result.qc?.status !== 'APROBADO_TECNICO' && result.qc?.status !== 'RECHAZADO' &&
+                        <button type="button" disabled={operationInProgress} onClick={() => openApproval(result)}>Aprobar manualmente</button>}
                       {result.qc?.status !== 'RECHAZADO' && <button type="button" disabled={operationInProgress}
                         onClick={() => openNote(result.id, result.name, result.qc, true)}>Rechazar archivo</button>}
                       <button type="button" disabled={operationInProgress} onClick={() => openNote(result.id, result.name, result.qc)}>
@@ -548,6 +584,8 @@ export function ContenidosQCView() {
           onClose={() => setReview(null)}>
           <div className="workspace-dialog-body qc-review">
             <div className="operations-actions qc-review-toolbar">
+              {review.qc?.status !== 'APROBADO_TECNICO' && review.qc?.status !== 'RECHAZADO' &&
+                <button type="button" disabled={operationInProgress} onClick={() => openApproval(review)}>Aprobar manualmente</button>}
               <button type="button" disabled={operationInProgress} onClick={() => void analyze(review)}><RefreshCw size={15} /> {review.qc?.checked_at ? 'Volver a verificar' : 'Verificar'}</button>
               <button type="button" disabled={operationInProgress} onClick={() => openNote(review.id, review.titulo, review.qc)}>
                 <MessageSquare size={15} /> {review.qc?.operator_note ? 'Editar observación' : 'Agregar observación'}
@@ -575,6 +613,25 @@ export function ContenidosQCView() {
               <QualityReport file={review} />
             </div>
           </div>
+        </WorkspaceDialog>}
+        {approval && <WorkspaceDialog wide title="Aprobar video manualmente" description={approval.titulo} busy={approvalSaving} onClose={() => setApproval(null)}>
+          <form className="workspace-dialog-body" onSubmit={event => { event.preventDefault(); void approve(); }}>
+            <video className="workspace-video" src={catalogVideoUrl(approval.ruta)} controls playsInline preload="metadata"
+              onLoadedMetadata={({ currentTarget }) => {
+                const seconds = currentTarget.duration;
+                if (Number.isFinite(seconds) && seconds > 0 && seconds <= 86400) {
+                  setApprovalDuration(previous => previous || String(Math.max(1, Math.round(seconds * 1000)) / 1000));
+                }
+              }} />
+            <label className="bms-form-group">Duración del video en segundos
+              <input required type="number" min="0.001" max="86400" step="0.001" value={approvalDuration}
+                disabled={approvalSaving} onChange={event => setApprovalDuration(event.target.value)} />
+            </label>
+            {approvalError && <p role="alert" className="operations-error">{approvalError}</p>}
+            <div className="operations-actions">
+              <button type="submit" className="parrilla-primary" disabled={approvalSaving}>Confirmar aprobación</button>
+            </div>
+          </form>
         </WorkspaceDialog>}
         {noteTarget && <WorkspaceDialog title={noteTarget.reject ? 'Rechazar archivo' : 'Observación de control técnico'} description={noteTarget.title} busy={noteSaving} onClose={() => setNoteTarget(null)}>
           <form className="workspace-dialog-body quality-ingest" onSubmit={event => { event.preventDefault(); void saveNote(); }}>

@@ -927,12 +927,19 @@ class PlayoutBmsController extends Controller
     private function assertSlotAvailable(Parrilla $parrilla, Carbon $start, Carbon $end): void
     {
         abort_if($parrilla->estado === 'CERRADA', 409, 'La parrilla está cerrada.');
-        abort_if($start->toDateString() !== $parrilla->fecha || !$start->isSameDay($end) || !$end->gt($start), 422,
-            'El horario debe tener una duración positiva y estar dentro del día de programación.');
+        abort_if($start->toDateString() !== $parrilla->fecha || !$end->gt($start), 422,
+            'El horario debe empezar en la fecha de la parrilla y tener una duración positiva.');
+        $this->assertEndsSameDay($start, $end);
         abort_if($parrilla->items()->where('estado', '!=', 'CANCELADO')
             ->where('hora_inicio', '<', $end->format('H:i:s'))
             ->where('hora_fin', '>', $start->format('H:i:s'))->exists(), 409,
             'El horario coincide con otro evento de la parrilla.');
+    }
+
+    private function assertEndsSameDay(Carbon $start, Carbon $end): void
+    {
+        abort_unless($start->isSameDay($end), 422,
+            "El bloque cruza la medianoche en Bolivia. Inicia el {$start->format('d/m/Y')} a las {$start->format('H:i:s')} y termina el {$end->format('d/m/Y')} a las {$end->format('H:i:s')}. Acórtalo o adelanta el inicio para que termine antes de las 00:00.");
     }
 
     private function scheduleConflicts(Parrilla $parrilla, $spotsByItem): array
@@ -954,8 +961,9 @@ class PlayoutBmsController extends Controller
             }
             if ($lastEnd && $start->lt($lastEnd)) {
                 $errors[] = "Cruce de horarios entre los bloques #{$last->id} y #{$block->id}.";
-            } elseif ($lastEnd && $start->gt($lastEnd) && $block->estado !== 'EMITIDO') {
-                $warnings[] = "Hueco de continuidad de {$lastEnd->format('H:i:s')} a {$start->format('H:i:s')}.";
+            } elseif ($lastEnd && $start->gt($lastEnd)) {
+                $gap = gmdate('H:i:s', (int) $lastEnd->diffInSeconds($start));
+                $warnings[] = "Hueco de continuidad de {$lastEnd->format('H:i:s')} a {$start->format('H:i:s')} ({$gap}, hora de Bolivia).";
             }
             if (!$lastEnd || $end->gt($lastEnd)) {
                 $last = $block;
@@ -1160,7 +1168,8 @@ class PlayoutBmsController extends Controller
         }
 
         if ($parrilla = Parrilla::find($playlist['playlist']['id'])) {
-            $spotDurations = $playlist['items']->whereNotNull('parent_item_id')->groupBy('parent_item_id')
+            $spotDurations = $playlist['items']->whereNotNull('parent_item_id')
+                ->whereIn('status', ['READY', 'COMPLETED'])->groupBy('parent_item_id')
                 ->map(fn ($spots) => $spots->sum('duration_ms'));
             [$conflicts, $gaps] = $this->scheduleConflicts($parrilla, $spotDurations);
             $errors = [...$errors, ...$conflicts];
@@ -1169,6 +1178,7 @@ class PlayoutBmsController extends Controller
 
         return [
             'has_schedule' => $playlist['playlist']['id'] !== null,
+            'date' => $playlist['playlist']['date'],
             'pending' => $pending->count(),
             'errors' => $errors,
             'warnings' => $warnings,
@@ -1327,6 +1337,40 @@ class PlayoutBmsController extends Controller
         ]);
     }
 
+    public function approveQualityFile(Request $request, ArchivoParrilla $archivo)
+    {
+        $operator = $request->user('sanctum');
+        abort_unless($operator?->canIngestMedia(), 403, 'La aprobación de archivos corresponde a Contenidos.');
+        $data = $request->validate(['duration_ms' => 'required|integer|min:1|max:86400000']);
+
+        $file = DB::transaction(function () use ($archivo, $operator, $data) {
+            $file = ArchivoParrilla::query()->lockForUpdate()->findOrFail($archivo->id);
+            $analysis = $file->qc ?? [];
+            abort_if(($analysis['status'] ?? null) === 'RECHAZADO', 409, 'Ingesta una versión corregida del archivo rechazado.');
+            if (($analysis['status'] ?? null) === 'APROBADO_TECNICO') {
+                return $file;
+            }
+            abort_unless($this->playableMedia($file->ruta), 422, 'El archivo no está disponible para revisar.');
+            $file->update([
+                'duracion_ms' => $data['duration_ms'],
+                'qc' => array_replace($analysis, [
+                    'status' => 'APROBADO_TECNICO',
+                    'duration_ms' => $data['duration_ms'],
+                    'manual_approval' => [
+                        'author' => trim($operator->nombre . ' ' . $operator->apellidos),
+                        'user_id' => $operator->getKey(),
+                        'approved_at' => now()->toIso8601String(),
+                    ],
+                ]),
+            ]);
+            $this->syncMamTechnicalFields($file);
+
+            return $file;
+        });
+
+        return response()->json($file->load(['programa:id,titulo', 'spots:id,id_archivo_parrilla,titulo_spot']));
+    }
+
     public function updateQualityNote(Request $request, ArchivoParrilla $archivo)
     {
         $operator = $request->user('sanctum');
@@ -1377,6 +1421,10 @@ class PlayoutBmsController extends Controller
             $file = ArchivoParrilla::query()->lockForUpdate()->findOrFail($archivo->id);
             if (isset($file->qc['operator_note'])) {
                 $result['operator_note'] = $file->qc['operator_note'];
+            }
+            if ($result['status'] === 'PENDIENTE' && ($file->qc['status'] ?? null) === 'APROBADO_TECNICO'
+                && isset($file->qc['manual_approval'])) {
+                return $file;
             }
             $technicalPass = $result['status'] === 'APROBADO_TECNICO';
             if (isset($file->qc['rejection'])) {
@@ -1521,6 +1569,11 @@ class PlayoutBmsController extends Controller
                 'start_mode' => $index === 0 ? (empty($data['scheduled_time']) ? 'NOW' : 'SCHEDULED') : null,
             ];
         });
+
+        $start = empty($data['scheduled_time']) ? Carbon::now(self::TIMEZONE)->startOfSecond()
+            : Carbon::parse($date . ' ' . $data['scheduled_time'], self::TIMEZONE);
+        $seconds = $items->sum(fn ($item) => (int) ceil($item['duration_ms'] / 1000));
+        $this->assertEndsSameDay($start, $start->copy()->addSeconds($seconds));
 
         $request->merge(['items' => $items->all()]);
         return $this->savePlayoutItems($request, false)->setStatusCode(201);

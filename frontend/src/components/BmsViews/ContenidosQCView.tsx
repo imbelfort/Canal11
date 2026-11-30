@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, FileVideo, Folder, LibraryBig, MessageSquare, RefreshCw, Upload, X } from 'lucide-react';
 import { WorkspaceDialog } from '../Common/WorkspaceDialog';
 import { bmsApi } from '../../services/bmsApi';
-import { requestJson } from '../../services/api/client';
-import { type AnalysisProgress, type UploadProgress, catalogVideoSizeLimit, mediaHeaders, qualityLabels, reanalyzeCatalogVideo, uploadCatalogVideo, type MediaQuality } from '../../services/parrillaMedia';
+import { BASE_URL, requestJson } from '../../services/api/client';
+import { type AnalysisProgress, type UploadProgress, catalogVideoSizeLimit, catalogVideoUrl, mediaHeaders, qualityLabels, reanalyzeCatalogVideo, uploadCatalogVideo, type MediaQuality } from '../../services/parrillaMedia';
 import { mediaDuration } from '../Common/MediaDetails';
 
 interface QualityFile {
@@ -207,7 +207,7 @@ export function ContenidosQCView() {
       if (program) params.set('program_id', program);
       if (query.trim()) params.set('q', query.trim());
       if (qcStatus) params.set('qc_status', qcStatus);
-      requestJson<MamPage>(`/api/parrilla/qc?${params}`, { headers: mediaHeaders(), signal: controller.signal })
+      requestJson<MamPage>(`${BASE_URL}/parrilla/qc?${params}`, { headers: mediaHeaders(), signal: controller.signal })
         .then(data => {
           if (controller.signal.aborted) return;
           setMonths(data.months);
@@ -267,7 +267,7 @@ export function ContenidosQCView() {
     setNoteSaving(true);
     setNoteError('');
     try {
-      const updated = await requestJson<QualityFile>(`/api/parrilla/qc/${noteTarget.id}/observacion`, {
+      const updated = await requestJson<QualityFile>(`${BASE_URL}/parrilla/qc/${noteTarget.id}/observacion`, {
         method: 'PATCH',
         headers: { ...mediaHeaders(), 'Content-Type': 'application/json' },
         body: JSON.stringify({ observacion: noteText.trim(), rechazar: noteTarget.reject }),
@@ -370,7 +370,7 @@ export function ContenidosQCView() {
     setLinkSaving(true);
     setLinkError('');
     try {
-      const updated = await requestJson<QualityFile>(`/api/parrilla/archivos/${linkFile.id}/programa`, {
+      const updated = await requestJson<QualityFile>(`${BASE_URL}/parrilla/archivos/${linkFile.id}/programa`, {
         method: 'PUT',
         headers: { ...mediaHeaders(), 'Content-Type': 'application/json' },
         body: JSON.stringify({ program_id: linkProgram ? Number(linkProgram) : null }),
@@ -569,8 +569,8 @@ export function ContenidosQCView() {
             <div className="qc-review-layout">
               <section className="qc-file-monitor" aria-label="Vista previa">
                 <div><h3>Vista previa</h3><small>{format(review)} · {resolution(review.qc)} · {duration(review)}</small></div>
-                <video className="workspace-video" controls playsInline src={review.ruta} preload="metadata" aria-label={`Vista previa de ${review.titulo}`} />
-                <a href={review.ruta} target="_blank" rel="noreferrer">Abrir archivo</a>
+                <video className="workspace-video" controls playsInline src={catalogVideoUrl(review.ruta)} preload="metadata" aria-label={`Vista previa de ${review.titulo}`} />
+                <a href={catalogVideoUrl(review.ruta)} target="_blank" rel="noreferrer">Abrir archivo</a>
               </section>
               <QualityReport file={review} />
             </div>

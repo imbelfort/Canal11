@@ -3,8 +3,8 @@ import { Check, ChevronRight, Eye, Play, RefreshCw, SkipForward, Square, Trash2,
 import { usePreferences } from '../../context/PreferencesContext';
 import { useToast } from '../../context/ToastContext';
 import { api } from '../../services/api';
-import { mediaHeaders } from '../../services/parrillaMedia';
-import { requestJson } from '../../services/api/client';
+import { catalogVideoUrl, mediaHeaders } from '../../services/parrillaMedia';
+import { BASE_URL, requestJson } from '../../services/api/client';
 import { PlaylistItem } from '../../types/playout';
 import { ParrillaValidationDialog } from './ParrillaValidationDialog';
 import { ParrillaComposer } from './ParrillaComposer';
@@ -110,7 +110,7 @@ export function ParrillaView({ visible, onOpenAudit }: { visible: boolean; onOpe
     setElapsed(0);
     startedAt.current = null;
     completed.current = false;
-    video.current.src = item.file_path;
+    video.current.src = catalogVideoUrl(item.file_path);
     const player = video.current;
     void player.play().catch(err => {
       if (err.name === 'AbortError' || activeId.current !== item.id) return;
@@ -141,7 +141,7 @@ export function ParrillaView({ visible, onOpenAudit }: { visible: boolean; onOpe
     const began = startedAt.current;
     setPlaying(false);
     const duration = began === null ? 0 : Math.max(0, (video.current?.currentTime ?? 0) * 1000 - (current.in_point_ms ?? 0));
-    void requestJson('/api/parrilla/emisiones', {
+    void requestJson(`${BASE_URL}/parrilla/emisiones`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -193,7 +193,7 @@ export function ParrillaView({ visible, onOpenAudit }: { visible: boolean; onOpe
     setBusy(true);
     setError('');
     try {
-      await requestJson(`/api/v1/parrillas/${schedule.id}/estado`, {
+      await requestJson(`${BASE_URL}/v1/parrillas/${schedule.id}/estado`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...mediaHeaders() },
         body: JSON.stringify({ estado: status }),
@@ -214,7 +214,7 @@ export function ParrillaView({ visible, onOpenAudit }: { visible: boolean; onOpe
     setError('');
     try {
       if (item.pauta_id) {
-        await requestJson(`/api/v1/pautas/${item.pauta_id}`, { method: 'DELETE', headers: mediaHeaders() });
+        await requestJson(`${BASE_URL}/v1/pautas/${item.pauta_id}`, { method: 'DELETE', headers: mediaHeaders() });
       } else {
         await api.deleteItem(item.id);
       }
@@ -357,7 +357,7 @@ export function ParrillaView({ visible, onOpenAudit }: { visible: boolean; onOpe
           <div className="parrilla-panel-heading"><h2><Eye size={17} /> Vista previa</h2></div>
           {preview ? <>
             <strong>{preview.title}</strong>
-            <video key={preview.id} aria-label={`Vista previa de ${preview.title}`} src={preview.file_path} controls playsInline preload="metadata" />
+            <video key={preview.id} aria-label={`Vista previa de ${preview.title}`} src={catalogVideoUrl(preview.file_path)} controls playsInline preload="metadata" />
           </> : <div className="parrilla-empty"><Eye size={22} aria-hidden="true" /><p>Elige un video del orden de salida para previsualizarlo.</p></div>}
         </section>}
       </div>

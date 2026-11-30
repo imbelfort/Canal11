@@ -1,4 +1,8 @@
-import { requestJson } from './api/client';
+import { BASE_URL, requestJson } from './api/client';
+
+export function catalogVideoUrl(path: string) {
+  return path.startsWith('/api/parrilla/media/') ? `${BASE_URL}${path.slice('/api'.length)}` : path;
+}
 
 export interface MediaQuality {
   status: 'APROBADO_TECNICO' | 'OBSERVADO' | 'PENDIENTE' | 'RECHAZADO';
@@ -73,7 +77,7 @@ export async function uploadCatalogVideo(
       window.clearTimeout(waitTimer);
       waitTimer = window.setTimeout(() => xhr.abort(), milliseconds);
     };
-    xhr.open('POST', '/api/parrilla/archivos');
+    xhr.open('POST', `${BASE_URL}/parrilla/archivos`);
     xhr.timeout = 15 * 60_000;
     Object.entries(mediaHeaders()).forEach(([name, value]) => xhr.setRequestHeader(name, value));
     const finishTransfer = () => {
@@ -123,7 +127,7 @@ export async function uploadCatalogVideo(
 }
 
 export function searchCatalogVideos(query: string, signal?: AbortSignal) {
-  return requestJson<CatalogFile[]>(`/api/parrilla/archivos?q=${encodeURIComponent(query)}`, { headers: mediaHeaders(), signal });
+  return requestJson<CatalogFile[]>(`${BASE_URL}/parrilla/archivos?q=${encodeURIComponent(query)}`, { headers: mediaHeaders(), signal });
 }
 
 export function isReadyCatalogVideo(file: CatalogFile) {
@@ -141,7 +145,7 @@ type AnalysisEvent<File> =
   | { type: 'error' };
 
 export async function reanalyzeCatalogVideo<File>(id: number, onProgress: (progress: AnalysisProgress) => void): Promise<File> {
-  const response = await fetch(`/api/parrilla/qc/${id}`, {
+  const response = await fetch(`${BASE_URL}/parrilla/qc/${id}`, {
     method: 'POST',
     headers: { ...mediaHeaders(), Accept: 'application/x-ndjson' },
     signal: AbortSignal.timeout(45_000),

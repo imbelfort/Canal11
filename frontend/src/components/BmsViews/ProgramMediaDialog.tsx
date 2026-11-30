@@ -1,8 +1,8 @@
 ﻿import { useEffect, useState } from 'react';
 import { WorkspaceDialog } from '../Common/WorkspaceDialog';
 import { MediaDetails, mediaDuration } from '../Common/MediaDetails';
-import { requestJson } from '../../services/api/client';
-import { mediaHeaders, qualityLabels, type CatalogFile } from '../../services/parrillaMedia';
+import { BASE_URL, requestJson } from '../../services/api/client';
+import { catalogVideoUrl, mediaHeaders, qualityLabels, type CatalogFile } from '../../services/parrillaMedia';
 
 export function ProgramMediaDialog({ program, onClose }: { program: { id: number; titulo: string }; onClose: () => void }) {
   const [files, setFiles] = useState<CatalogFile[] | null>(null);
@@ -11,7 +11,7 @@ export function ProgramMediaDialog({ program, onClose }: { program: { id: number
 
   useEffect(() => {
     const controller = new AbortController();
-    requestJson<CatalogFile[]>(`/api/parrilla/archivos?program_id=${program.id}`, { headers: mediaHeaders(), signal: controller.signal })
+    requestJson<CatalogFile[]>(`${BASE_URL}/parrilla/archivos?program_id=${program.id}`, { headers: mediaHeaders(), signal: controller.signal })
       .then(data => { if (!controller.signal.aborted) setFiles(data); })
       .catch(err => { if (!controller.signal.aborted) setError(err.message); });
     return () => controller.abort();
@@ -38,7 +38,7 @@ export function ProgramMediaDialog({ program, onClose }: { program: { id: number
           {/^(?:https?:\/\/|\/(?!\/))/i.test(preview.ruta ?? '') ? <div className="qc-review-layout">
             <section className="qc-file-monitor" aria-label="Vista previa">
               <h3>Vista previa</h3>
-              <video className="workspace-video" src={preview.ruta} controls playsInline preload="metadata" aria-label={`Vista previa de ${preview.titulo}`} />
+              <video className="workspace-video" src={catalogVideoUrl(preview.ruta)} controls playsInline preload="metadata" aria-label={`Vista previa de ${preview.titulo}`} />
             </section>
             <MediaDetails file={preview} />
           </div> : <MediaDetails file={preview} />}

@@ -1,11 +1,11 @@
 import { useToast } from '../../context/ToastContext';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, GripVertical, Play, Plus, X } from 'lucide-react';
-import { requestJson } from '../../services/api/client';
+import { BASE_URL, requestJson } from '../../services/api/client';
 import { bmsApi, programOrigins, programRatings, type CatalogProgram } from '../../services/bmsApi';
 import { WorkspaceDialog } from '../Common/WorkspaceDialog';
 import { MediaDetails, mediaDuration } from '../Common/MediaDetails';
-import { type CatalogFile, type MediaQuality, isReadyCatalogVideo, mediaHeaders } from '../../services/parrillaMedia';
+import { type CatalogFile, type MediaQuality, catalogVideoUrl, isReadyCatalogVideo, mediaHeaders } from '../../services/parrillaMedia';
 import { ProgramEditor } from '../BmsViews/ProgramEditor';
 
 interface Entry {
@@ -71,7 +71,7 @@ export function ParrillaComposer({ published, onSave, onClose }: { published: bo
         }
       })
       .catch(err => { if (!controller.signal.aborted) setProgramError(err.message); });
-    requestJson<Spot[]>('/api/v1/spots', options)
+    requestJson<Spot[]>(`${BASE_URL}/v1/spots`, options)
       .then(items => { if (!controller.signal.aborted) setSpots(items); })
       .catch(err => { if (!controller.signal.aborted) setSpotError(err.message); });
     return () => { controller.abort(); programRequest.current?.abort(); };
@@ -83,7 +83,7 @@ export function ParrillaComposer({ published, onSave, onClose }: { published: bo
     setLoadingCatalog(true);
     setCatalogError('');
     const timer = window.setTimeout(() => {
-      requestJson<CatalogFile[]>(`/api/parrilla/archivos?ready=1&q=${encodeURIComponent(query)}`, {
+      requestJson<CatalogFile[]>(`${BASE_URL}/parrilla/archivos?ready=1&q=${encodeURIComponent(query)}`, {
         headers: mediaHeaders(), signal: controller.signal,
       }).then(files => {
         if (!controller.signal.aborted) { setCatalog(files); setCatalogError(''); }
@@ -109,7 +109,7 @@ export function ParrillaComposer({ published, onSave, onClose }: { published: bo
     programRequest.current = controller;
     setLoadingProgram(true);
     try {
-      const files = await requestJson<CatalogFile[]>(`/api/parrilla/archivos?program_id=${id}`, {
+      const files = await requestJson<CatalogFile[]>(`${BASE_URL}/parrilla/archivos?program_id=${id}`, {
         headers: mediaHeaders(), signal: controller.signal,
       });
       if (controller.signal.aborted) return;
@@ -145,7 +145,7 @@ export function ParrillaComposer({ published, onSave, onClose }: { published: bo
     setError('');
     setSaving(true);
     try {
-      const result = await requestJson<{ items: { scheduled_time: string }[] }>('/api/parrilla/bloques', {
+      const result = await requestJson<{ items: { scheduled_time: string }[] }>(`${BASE_URL}/parrilla/bloques`, {
         method: 'POST',
         headers: { ...mediaHeaders(), 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -334,7 +334,7 @@ export function ParrillaComposer({ published, onSave, onClose }: { published: bo
       }} />}
       {preview && <WorkspaceDialog title={preview.titulo} onClose={() => setPreview(null)}>
         <div className="workspace-dialog-body">
-          <video className="workspace-video" src={preview.ruta} controls playsInline preload="metadata" />
+          <video className="workspace-video" src={catalogVideoUrl(preview.ruta)} controls playsInline preload="metadata" />
           <MediaDetails file={preview} />
         </div>
       </WorkspaceDialog>}

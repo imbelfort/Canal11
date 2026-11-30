@@ -1,6 +1,6 @@
 ﻿import { useEffect, useState } from 'react';
 import { WorkspaceDialog } from '../Common/WorkspaceDialog';
-import { requestJson } from '../../services/api/client';
+import { BASE_URL, requestJson } from '../../services/api/client';
 import { mediaHeaders } from '../../services/parrillaMedia';
 import { useToast } from '../../context/ToastContext';
 
@@ -19,7 +19,7 @@ export function ParrillaValidationDialog({ onClose, onOpenAudit }: { onClose: ()
 
   useEffect(() => {
     const controller = new AbortController();
-    requestJson<ValidationResult>('/api/parrilla/validacion', { headers: mediaHeaders(), signal: controller.signal })
+    requestJson<ValidationResult>(`${BASE_URL}/parrilla/validacion`, { headers: mediaHeaders(), signal: controller.signal })
       .then(data => {
         if (controller.signal.aborted) return;
         setResult(data);

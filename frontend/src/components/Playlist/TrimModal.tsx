@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { PlaylistItem } from '../../types/playout';
 import { api } from '../../services/api';
+import { BASE_URL } from '../../services/api/client';
+import { catalogVideoUrl } from '../../services/parrillaMedia';
 import {
   Scissors,
   Play,
@@ -206,7 +208,9 @@ export const TrimModal: React.FC<TrimModalProps> = ({ item, isOpen, onClose, onS
     }
   };
 
-  const streamUrl = `/api/media/stream?path=${encodeURIComponent(item.file_path)}`;
+  const streamUrl = item.file_path.startsWith('/api/parrilla/media/')
+    ? catalogVideoUrl(item.file_path)
+    : `${BASE_URL}/media/stream?path=${encodeURIComponent(item.file_path)}`;
 
   // Posiciones porcentuales para la barra de recorte
   const totalBarSec = Math.max(fileDurationSec, outPointSec, 1);

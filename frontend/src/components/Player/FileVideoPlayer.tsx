@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { isTauriEnv } from '../../services/api/client';
+import { catalogVideoUrl } from '../../services/parrillaMedia';
 
 export interface FileVideoPlayerProps {
   filePath: string;
@@ -56,7 +57,7 @@ export const FileVideoPlayer: React.FC<FileVideoPlayerProps> = ({
   const getStreamUrl = useCallback((pathStr: string) => {
     if (!pathStr) return '';
     if (pathStr.startsWith('blob:') || pathStr.startsWith('http://') || pathStr.startsWith('https://') || pathStr.startsWith('/')) {
-      return pathStr;
+      return catalogVideoUrl(pathStr);
     }
     return '/' + pathStr;
   }, []);
